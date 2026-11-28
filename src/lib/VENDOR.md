@@ -93,17 +93,17 @@
       synchronous response it came after the response was written
       (`prepare_buffers()` emits the header itself), so it leaked into the
       next response on the connection.
-    - **http_response.h `abandon()`** - drops the completion handler of a
-      response that is never completed (httpgd's IO threads stopped before
-      it was). The handler references the connection that owns the
+    - **http_response.h `abandon()`** - drops the completion and is-alive
+      handlers of a response that is never completed (httpgd's IO threads
+      stopped before it was). Both reference the connection that owns the
       response, so the connection was leaked.
 
 12. **http_connection.h `write_response()`, `after_feed()`,
     `start_write_deadline()`, `do_read()`, parser.h `feed()`, `feed_rest()`**
-    - Every response is written asynchronously, with a 60 s write timeout
-    instead of the idle deadline (a hard cap on the whole transfer: a client
-    that does not read can not block the IO thread, a slow one still gets a
-    large plot). Upstream wrote synchronously and without a deadline
+    - Every response is written asynchronously, with a 60 s timeout without
+    progress instead of the idle deadline, restarted after each written part
+    (a client that stops reading can not block the IO thread, a slow one
+    still gets a large plot). Upstream wrote synchronously and without a deadline
     (`do_write_general()`, `do_write_static()`, both removed), so clients
     that pipeline requests without reading blocked every IO thread, and
     `dev.off()`, which joins them, hung. While a response is written the
@@ -121,6 +121,9 @@
 14. **http_connection.h `handle_header()`** - `Expect: 100-continue` gets no
     `100 Continue`: it was a synchronous write, and no httpgd route takes a
     request body (clients send the body after a short wait).
+
+15. **http_response.h `end()`** - for a HEAD request of a static file, keeps
+    the file's `Content-Length` instead of setting it to 0 (the empty body).
 
 httpgd also builds Crow with `CROW_DISABLE_STATIC_DIR` (`src/Makevars*`), which
 removes the built-in `/static/<path>` route serving `static/` of the working

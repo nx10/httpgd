@@ -242,7 +242,9 @@ namespace crow
                 completed_ = true;
                 if (skip_body)
                 {
-                    set_header("Content-Length", std::to_string(body.size()));
+                    // httpgd patch: a static file has its length set already.
+                    if (!is_static_type())
+                        set_header("Content-Length", std::to_string(body.size()));
                     body = "";
                     manual_length_header = true;
                 }
@@ -260,13 +262,15 @@ namespace crow
         }
 
         /// httpgd patch: for a response that is never completed because its
-        /// server has stopped. Drops the completion handler, which may hold
-        /// the only reference to the connection that owns this response, so
-        /// the connection is freed (possibly with this response) on return.
+        /// server has stopped. Drops the handlers, which may hold the only
+        /// references to the connection that owns this response, so the
+        /// connection is freed (possibly with this response) on return.
         void abandon()
         {
             auto handler = std::move(complete_request_handler_);
+            auto alive = std::move(is_alive_helper_);
             complete_request_handler_ = nullptr;
+            is_alive_helper_ = nullptr;
         }
 
         /// Same as end() except it adds a body part right before ending.

@@ -288,3 +288,31 @@ test_that("pipelined requests are answered in order on one connection", {
   expect_match(second$body, "upid", fixed = TRUE)
   expect_match(third$body, "version", fixed = TRUE)
 })
+
+test_that("a HEAD request for a static file has the file's length", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  on.exit(dev.off())
+  port <- hgd_details()$port
+  host <- sprintf("Host: 127.0.0.1:%d", port)
+  size <- file.size(system.file("www", "bundle.js", package = "httpgd"))
+  con <- raw_connect(port, timeout = 10)
+  on.exit(close(con), add = TRUE, after = FALSE)
+  writeBin(charToRaw(raw_request("/bundle.js", host, "HEAD")), con)
+  head <- raw()
+  while (!identical(tail(head, 4), as.raw(c(13, 10, 13, 10)))) {
+    byte <- readBin(con, "raw", 1)
+    if (length(byte) == 0) break
+    head <- c(head, byte)
+  }
+  lines <- strsplit(rawToChar(head), "\r\n", fixed = TRUE)[[1]]
+  expect_match(lines[1], "200", fixed = TRUE)
+  len <- grep("^content-length:", lines, ignore.case = TRUE, value = TRUE)
+  expect_equal(as.numeric(sub("^[^:]*: *", "", len)), size)
+  # No body follows: the next bytes are the next response.
+  writeBin(charToRaw(raw_request("/state", host)), con)
+  res <- http_read_response(con)
+  expect_match(res$status, "200", fixed = TRUE)
+  expect_match(res$body, "upid", fixed = TRUE)
+})

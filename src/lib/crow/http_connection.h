@@ -322,7 +322,7 @@ namespace crow
         }
 
         /// httpgd patch: every response is written asynchronously under a
-        /// write deadline (upstream wrote synchronously), so a client that
+        /// deadline for progress (upstream wrote synchronously), so a client that
         /// does not read can not block the IO thread, nor dev.off(), which
         /// joins it. Parsing stops meanwhile (see response_pending()) and
         /// resumes with the rest of the read afterwards. Deferred responses
@@ -344,14 +344,20 @@ namespace crow
                 res_body_copy_.assign(std::istreambuf_iterator<char>(is), std::istreambuf_iterator<char>());
             }
             buffers_.emplace_back(res_body_copy_.data(), res_body_copy_.size());
-            // The idle deadline would cut off a large plot to a slow client;
-            // a write timeout still frees the connection from one that does
-            // not read.
-            start_write_deadline();
+            // The write deadline is restarted whenever a part has been
+            // written, so only a client that stopped reading is cut off.
             writing_ = true;
             auto self = this->shared_from_this();
             asio::async_write(
               adaptor_.socket(), buffers_,
+              [self](const error_code& ec, std::size_t /*bytes_transferred*/) -> std::size_t {
+                  if (ec)
+                  {
+                      return 0;
+                  }
+                  self->start_write_deadline();
+                  return 65536;
+              },
               [self, t_deferred](const error_code& ec, std::size_t /*bytes_transferred*/) {
                   self->writing_ = false;
                   self->res.clear();
@@ -417,8 +423,8 @@ namespace crow
             // connection closes after it.
         }
 
-        /// httpgd patch: timeout of a response's write, in ticks of the task
-        /// timer (seconds). A hard cap on the whole transfer.
+        /// httpgd patch: timeout without progress of a response's write, in ticks
+        /// of the task timer (seconds).
         void start_write_deadline()
         {
             cancel_deadline_timer();

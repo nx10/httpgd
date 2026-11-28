@@ -978,7 +978,8 @@ void WebServer::complete_pending(const std::shared_ptr<PendingResponse>& t_pendi
   t_pending->done = true;
   auto& res = *t_pending->res;
   // unigd fails calls once the device closes, right before it closes us.
-  // Checked here, as late as possible.
+  // Checked here, as late as possible, but still racy: a call completed
+  // before m_closing is set stays 404. Real not-founds become 503 too.
   if (m_closing && t_result.code == crow::status::NOT_FOUND)
   {
     t_result = closing_response();
