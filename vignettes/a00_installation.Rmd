@@ -21,5 +21,5 @@ remotes::install_github("nx10/httpgd")
 
 ## System requirements
 
-- R &geq; 4.2
+- R &geq; 4.3
 - See also: [`unigd` system requirements](https://nx10.dev/unigd/articles/a00_installation.html#system-requirements)
