@@ -295,7 +295,7 @@ resolve_endpoint <- function(endpoint) {
 #'
 #' The client finds the server relative to the page it was loaded from, so it
 #' also works behind reverse proxies that serve it under a path prefix. See
-#' the "Remote access and proxies" section of the README.
+#' `vignette("b04_remote-access", package = "httpgd")`.
 #'
 #' @param endpoint API endpoint. The default, `"live"` is the HTML/JS
 #'   plot viewer. Can be set to a numeric plot index (1-based, `0` is the

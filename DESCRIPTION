@@ -23,6 +23,8 @@ LinkingTo:
     unigd (>= 0.2.0.9001),
     cpp11 (>= 0.5.4),
     AsioHeaders (>= 1.28.2)
+Remotes:
+    nx10/unigd
 Suggests:
     testthat,
     xml2 (>= 1.0.0),
