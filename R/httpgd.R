@@ -182,6 +182,26 @@ build_http_query <- function(x) {
   paste(names(a), a, sep = "=", collapse = "&")
 }
 
+# Maps plot index and plot ID endpoints to the /plot route.
+resolve_endpoint <- function(endpoint) {
+  if (inherits(endpoint, "unigd_pid")) {
+    return(list(path = "plot", query = list(id = sprintf("%.0f", endpoint$id))))
+  }
+  if (is.numeric(endpoint)) {
+    valid <- length(endpoint) == 1 && !is.na(endpoint) && endpoint >= 0
+    if (!valid || endpoint %% 1 != 0) {
+      stop("A numeric `endpoint` must be a single non-negative whole number.")
+    }
+    # 1-based like unigd, 0 is the last plot; the server index is 0-based
+    query <- list()
+    if (endpoint > 0) {
+      query$index <- sprintf("%.0f", endpoint - 1)
+    }
+    return(list(path = "plot", query = query))
+  }
+  list(path = endpoint, query = list())
+}
+
 #' httpgd URL.
 #'
 #' Generate URLs to the plot viewer or to plot SVGs.
@@ -191,8 +211,10 @@ build_http_query <- function(x) {
 #' `sidebar=0` to turn off WebSocket or plot history sidebar.
 #'
 #' @param endpoint API endpoint. The default, `"live"` is the HTML/JS
-#'   plot viewer. Can be set to a numeric plot index or plot ID
-#'   (see [unigd::ugd_id()]) to obtain the direct URL to the SVG.
+#'   plot viewer. Can be set to a numeric plot index (1-based, `0` is the
+#'   last plot, as in [unigd::ugd_id()]) or a plot ID returned by
+#'   [unigd::ugd_id()] to obtain the direct URL to the rendered plot
+#'   (SVG unless a `renderer` query parameter is given).
 #' @param which Which device (ID).
 #' @param host Replaces hostname.
 #' @param port Replaces port.
@@ -211,7 +233,8 @@ build_http_query <- function(x) {
 #'
 #' hgd()
 #' my_url <- hgd_url()
-#' hgd_url(0)
+#' hgd_url(0) # last plot
+#' hgd_url(1, renderer = "png") # first plot
 #' hgd_url(unigd::ugd_id(), width = 800, height = 600)
 #'
 #' dev.off()
@@ -224,7 +247,8 @@ hgd_url <- function(endpoint = "live",
                     omit_token = FALSE,
                     ...) {
   det <- hgd_details(which)
-  qry <- list(...)
+  ep <- resolve_endpoint(endpoint)
+  qry <- c(ep$query, list(...))
 
   if (!is.na(host)) {
     det$host <- host
@@ -243,7 +267,7 @@ hgd_url <- function(endpoint = "live",
     "http://%s:%s/%s%s",
     det$host,
     det$port,
-    endpoint,
+    ep$path,
     ifelse(length(qry) == 0, "", paste0("?", build_http_query(qry)))
   )
 }

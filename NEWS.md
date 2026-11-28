@@ -1,3 +1,7 @@
+# httpgd (development version)
+
+- `hgd_url()` with a numeric plot index or a plot ID from `unigd::ugd_id()` now links to the rendered plot instead of a missing page (#252).
+
 # httpgd 2.1.4
 
 - Address CRAN review feedback (documentation, code style).
