@@ -11,11 +11,13 @@ on:
 
 name: pkgdown
 
-permissions: read-all
+permissions:
+  contents: read
 
+# Superseded PR builds are cancelled; other builds always run.
 concurrency:
-  group: pkgdown-${{ github.event_name != 'pull_request' || github.run_id }}
-  cancel-in-progress: true
+  group: pkgdown-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   pkgdown:
@@ -25,7 +27,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: r-lib/actions/setup-pandoc@v2
 
@@ -44,7 +46,7 @@ jobs:
 
       - name: Upload artifact
         if: github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@v4
+        uses: actions/upload-pages-artifact@v5
         with:
           path: docs
 
@@ -52,6 +54,10 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: pkgdown
     runs-on: ubuntu-latest
+    # Deploys queue and never cancel a running one.
+    concurrency:
+      group: pkgdown-deploy
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write
@@ -61,4 +67,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

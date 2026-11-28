@@ -6,7 +6,7 @@ on:
 name: Release to CRAN
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   check:
@@ -31,7 +31,7 @@ jobs:
       R_KEEP_PKG_SOURCE: yes
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: r-lib/actions/setup-pandoc@v2
 
@@ -60,9 +60,11 @@ jobs:
   release:
     needs: check
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Set release status to pending
         if: github.event_name == 'release'
