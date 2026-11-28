@@ -34,6 +34,7 @@
 - `hgd_watch()` no longer clears the plots on every interval while a watched file is missing.
 - The viewer accepts `websockets=0` (as documented) as well as `ws=0`, and `history=0` as well as `sidebar=0`; the documentation now names `ws=0`.
 - Require R >= 4.3.0 (as unigd does) and cpp11 >= 0.5.4.
+- Updated the web client's build toolchain and dependencies (Vite 8, TypeScript 7 type checking, Lucide 1, tailwind-variants 4).
 
 # httpgd 2.1.4
 
