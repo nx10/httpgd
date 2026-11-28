@@ -317,9 +317,9 @@ namespace crow
 #endif
 
             // httpgd patch: a static file is read here, before the head is
-            // built. It goes out as the body; one that can not be read is a
-            // 500, and one whose size is not the Content-Length (from stat)
-            // closes the connection after the response.
+            // built. It goes out as the body, with its length as read (the
+            // file may have changed since stat()); one that can not be read is
+            // a 500.
             if (res.is_static_type() && req_.method != HTTPMethod::Head)
             {
                 std::ifstream is(res.file_info.path.c_str(), std::ios::in | std::ios::binary);
@@ -331,12 +331,8 @@ namespace crow
                 }
                 else
                 {
-                    if (content.size() != static_cast<std::size_t>(res.file_info.statbuf.st_size))
-                    {
-                        close_connection_ = true;
-                        add_keep_alive_ = false;
-                        res.set_header("connection", "close");
-                    }
+                    // As read, not as stat() saw it.
+                    res.set_header("Content-Length", std::to_string(content.size()));
                     res.body = std::move(content);
                 }
             }

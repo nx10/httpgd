@@ -95,9 +95,11 @@ test_that("closing the device answers requests that wait for R", {
     expect_lt(res[[n]]$seconds, 8)
   }
   # 503 (not 404) for requests the closing device failed. On Windows R may
-  # have run them before it closed, and a clear that ran first leaves
-  # nothing to remove.
-  expect_true(res$plot_new$status %in% c(200L, 503L))
+  # have run them before it closed, and a clear or remove that ran first
+  # leaves no plot to render or remove.
+  ran_first <- res$clear$status == 200L || res$remove$status == 200L
+  rendered <- res$plot_new$status %in% c(200L, 503L)
+  expect_true(rendered || (res$plot_new$status == 404L && ran_first))
   expect_true(res$clear$status %in% c(200L, 503L))
   removed <- res$remove$status %in% c(200L, 503L)
   cleared_first <- res$remove$status == 404L && res$clear$status == 200L
@@ -349,4 +351,24 @@ test_that("a CORS preflight with an Upgrade header is answered", {
     "Upgrade: websocket"
   ), method = "OPTIONS")
   expect_true(res$status %in% c(200L, 204L))
+})
+
+test_that("a HEAD request that gets an error leaves the next response intact", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  on.exit(dev.off())
+  port <- hgd_details()$port
+  con <- raw_connect(port, timeout = 10)
+  on.exit(close(con), add = TRUE, after = FALSE)
+  # No Host header: 400.
+  writeBin(charToRaw(paste0(
+    raw_request("/state", method = "HEAD"),
+    raw_request("/state", sprintf("Host: 127.0.0.1:%d", port))
+  )), con)
+  first <- http_read_response(con)
+  expect_match(first$status, "400", fixed = TRUE)
+  second <- http_read_response(con)
+  expect_match(second$status, "200", fixed = TRUE)
+  expect_match(second$body, "upid", fixed = TRUE)
 })

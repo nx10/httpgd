@@ -187,6 +187,9 @@ namespace crow
             completed_ = false;
             file_info = static_file_info{};
             deferred_token.reset();
+            // httpgd patch: a HEAD response must not empty the next one.
+            skip_body = false;
+            manual_length_header = false;
         }
 
         /// Return a "Temporary Redirect" response.
