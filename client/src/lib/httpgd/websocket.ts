@@ -1,23 +1,28 @@
 import type { StateResponse } from "./types";
-import { wsUrl } from "./url";
 
 export type WsMessageHandler = (state: StateResponse) => void;
 export type WsStatusHandler = (connected: boolean) => void;
 
+const RETRY_MIN = 500;
+const RETRY_MAX = 5000;
+
+// Reconnects with exponential backoff until disconnect() is called.
 export class WebSocketManager {
   private ws: WebSocket | null = null;
-  private host: string;
+  private url: () => string;
   private onMessage: WsMessageHandler;
   private onStatus: WsStatusHandler;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
+  // Consecutive attempts that failed or closed since the last open.
+  failures = 0;
 
   constructor(
-    host: string,
+    url: () => string,
     onMessage: WsMessageHandler,
     onStatus: WsStatusHandler,
   ) {
-    this.host = host;
+    this.url = url;
     this.onMessage = onMessage;
     this.onStatus = onStatus;
   }
@@ -26,19 +31,21 @@ export class WebSocketManager {
     this.closed = false;
     this.clearReconnect();
 
+    let ws: WebSocket;
     try {
-      this.ws = new WebSocket(wsUrl(this.host));
+      ws = new WebSocket(this.url());
     } catch {
-      this.onStatus(false);
-      this.scheduleReconnect();
+      this.fail();
       return;
     }
+    this.ws = ws;
 
-    this.ws.onopen = () => {
+    ws.onopen = () => {
+      this.failures = 0;
       this.onStatus(true);
     };
 
-    this.ws.onmessage = (event) => {
+    ws.onmessage = (event) => {
       try {
         const data: StateResponse = JSON.parse(event.data);
         this.onMessage(data);
@@ -47,15 +54,13 @@ export class WebSocketManager {
       }
     };
 
-    this.ws.onclose = () => {
-      this.onStatus(false);
-      if (!this.closed) {
-        this.scheduleReconnect();
-      }
+    ws.onclose = () => {
+      this.ws = null;
+      this.fail();
     };
 
-    this.ws.onerror = () => {
-      this.ws?.close();
+    ws.onerror = () => {
+      ws.close();
     };
   }
 
@@ -63,6 +68,8 @@ export class WebSocketManager {
     this.closed = true;
     this.clearReconnect();
     if (this.ws) {
+      this.ws.onopen = null;
+      this.ws.onmessage = null;
       this.ws.onclose = null;
       this.ws.onerror = null;
       this.ws.close();
@@ -70,10 +77,17 @@ export class WebSocketManager {
     }
   }
 
+  private fail(): void {
+    this.failures++;
+    this.onStatus(false);
+    this.scheduleReconnect();
+  }
+
   private scheduleReconnect(): void {
     if (this.closed) return;
     this.clearReconnect();
-    this.reconnectTimer = setTimeout(() => this.connect(), 2000);
+    const delay = Math.min(RETRY_MIN * 2 ** (this.failures - 1), RETRY_MAX);
+    this.reconnectTimer = setTimeout(() => this.connect(), delay);
   }
 
   private clearReconnect(): void {

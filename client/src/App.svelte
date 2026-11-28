@@ -39,11 +39,12 @@
     }
 
     connection = new Connection(
-      params.bases[0],
+      params.bases,
       params.token,
       params.allowWebsockets,
       {
         onInfoChanged(info) {
+          plotsStore.configure(connection.base, params.token);
           connectionStore.setInfo(info);
           plotsStore.setServerId(info.id);
           console.log("Connected to " + info.version);
@@ -55,7 +56,7 @@
           connectionStore.setConnected(connected);
           if (!connected) {
             clearTimeout(deviceInactiveTimer);
-            uiStore.showOverlay("Connection lost.", {
+            uiStore.showOverlay("Connection lost. Reconnecting…", {
               label: "Reconnect",
               callback: () => handleReconnect(),
             });
