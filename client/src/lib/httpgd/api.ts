@@ -79,7 +79,10 @@ export async function fetchInfo(
   base: string,
   token?: string,
 ): Promise<InfoResponse> {
-  return fetchJson<InfoResponse>(apiUrl(base, "info"), token);
+  const info = await fetchJson<InfoResponse>(apiUrl(base, "info"), token);
+  // Anything else answering at this address is not a httpgd server.
+  if (typeof info?.id !== "string") throw new Error("Not a httpgd server");
+  return info;
 }
 
 export async function removePlot(

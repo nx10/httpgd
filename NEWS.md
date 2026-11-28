@@ -12,7 +12,7 @@
 - Server tests are skipped on CRAN.
 - The plot viewer works behind reverse proxies that serve it under a path prefix (code-server, VS Code remote, JupyterHub, RStudio Server viewer): API and WebSocket URLs are derived from the page address including its path (#200, likely #183).
 - `hgd_url(explicit = TRUE)` adds the `hgd={host}:{port}` parameter again, as documented (#253). `host` can also be a base URL with scheme and path prefix, e.g. `hgd_url(host = "https://example.com/proxy/8888")`.
-- The viewer accepts `?hgd=` values with a scheme (`http://`, `https://`, `ws://`, `wss://`); before, `?hgd=http://...` produced an invalid WebSocket URL. If the `hgd` server is unreachable, it falls back to the page address.
+- The viewer accepts `?hgd=` values with a scheme (`http://`, `https://`, `ws://`, `wss://`); before, `?hgd=http://...` produced an invalid WebSocket URL. The page address is tried first, so a `hgd` host that is wrong for a proxied viewer no longer matters; `hgd` is used when no httpgd server answers at the page address.
 - The viewer reconnects automatically after the WebSocket connection drops, and falls back to polling when WebSockets do not get through but HTTP does.
 - Requests time out (5 s, or 30 s for requests that wait for R), so a stuck connection counts as lost instead of stalling updates.
 - In polling mode, the viewer reports the connection state correctly, keeps retrying after an outage, ignores responses from before a reconnect and never runs more than one `/state` or `/plots` request at a time.

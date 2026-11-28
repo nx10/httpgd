@@ -52,7 +52,7 @@ See [system requirements](https://nx10.dev/httpgd/articles/a00_installation.html
 The plot viewer connects to the server relative to the address it was loaded from, including any path prefix. It therefore works behind reverse proxies that forward a path prefix to the httpgd port and strip it, such as code-server and VS Code (`/proxy/<port>/`), JupyterHub with `jupyter-server-proxy` (`/user/<name>/proxy/<port>/`) and the RStudio Server or Posit Workbench viewer. Proxies that keep the prefix when forwarding (for example code-server `/absproxy/<port>/`) are not supported.
 
 - `hgd_url(host = "https://example.com/proxy/8888")` builds a link for such a proxy.
-- The `hgd` query parameter (`?hgd=host:port`, or a full `http(s)://` or `ws(s)://` URL) points the viewer at another server. `hgd_url(explicit = TRUE)` adds it. If that server cannot be reached, the viewer falls back to the page address.
+- The `hgd` query parameter (`?hgd=host:port`, or a full `http(s)://` or `ws(s)://` URL) names the server for pages that are not loaded from it, such as an editor serving the viewer itself. The viewer tries the page address first and uses `hgd` only if no httpgd server answers there. `hgd_url(explicit = TRUE)` adds it.
 - Live updates use a WebSocket. If the proxy does not forward WebSockets, the viewer falls back to polling; add `ws=0` to the URL to poll from the start.
 - Over SSH, forward the port (`ssh -L 8888:localhost:8888 host`) and start the device with `hgd(port = 8888)`. To listen on all interfaces use `hgd(host = "0.0.0.0")`, but only in trusted networks and with a token.
 

@@ -309,9 +309,10 @@ resolve_endpoint <- function(endpoint) {
 #'   link to a server behind a reverse proxy; `port` is then not added.
 #' @param port Replaces port.
 #' @param explicit Adds a `hgd={host}:{port}` query parameter (or
-#'   `hgd={host}` for a base URL `host`) that tells the client which server
-#'   to connect to. Needed for host resolution in some editors. The client
-#'   falls back to the page location when that server is unreachable.
+#'   `hgd={host}` for a base URL `host`) naming the server, for editors that
+#'   load the client page from somewhere else. The client uses it only when
+#'   the page location does not reach a httpgd server. A `hgd` value given
+#'   in `...` is kept.
 #' @param omit_token Should the security token be omitted from the URL.
 #' @param \\dots Other query parameters that will be appended to the URL.
 #'   These override the `index` or `id` generated from `endpoint`.
@@ -360,7 +361,7 @@ hgd_url <- function(endpoint = "live",
     base <- paste0("http://", hgd)
   }
 
-  if (explicit) {
+  if (explicit && is.null(qry[["hgd"]])) {
     qry["hgd"] <- hgd
   }
   if (!omit_token && (nchar(det$token) > 0)) {

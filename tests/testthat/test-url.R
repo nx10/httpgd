@@ -131,3 +131,11 @@ test_that("hgd_url accepts a base URL as host", {
   )
   expect_equal(url_plot, "http://example.com/p/abc/plot?token=tok123")
 })
+
+test_that("hgd_url explicit keeps a user-supplied hgd parameter", {
+  skip_on_cran()
+  hgd(token = FALSE, silent = TRUE)
+  url <- hgd_url(explicit = TRUE, hgd = "example.com:1")
+  dev.off()
+  expect_true(endsWith(url, "/live?hgd=example.com%3A1"))
+})

@@ -31,9 +31,10 @@ link to a server behind a reverse proxy; \code{port} is then not added.}
 \item{port}{Replaces port.}
 
 \item{explicit}{Adds a \code{hgd={host}:{port}} query parameter (or
-\code{hgd={host}} for a base URL \code{host}) that tells the client which server
-to connect to. Needed for host resolution in some editors. The client
-falls back to the page location when that server is unreachable.}
+\code{hgd={host}} for a base URL \code{host}) naming the server, for editors that
+load the client page from somewhere else. The client uses it only when
+the page location does not reach a httpgd server. A \code{hgd} value given
+in \code{...} is kept.}
 
 \item{omit_token}{Should the security token be omitted from the URL.}
 

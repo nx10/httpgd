@@ -1,5 +1,8 @@
 export interface ConnectionParams {
   // Candidate API base URLs (ending in "/"), tried in order on connect.
+  // The page location comes first: a page served by httpgd (directly or
+  // through a proxy) always reaches its own server there. An explicit `hgd=`
+  // server is the fallback, for editors that load the page from elsewhere.
   bases: string[];
   token?: string;
   allowWebsockets: boolean;
@@ -32,6 +35,7 @@ export function explicitBase(value: string, pageProtocol: string): string {
     v = `${pageProtocol === "https:" ? "https" : "http"}://${v}`;
   }
   const url = new URL(v);
+  url.pathname = url.pathname.replace(/\/live\/?$/, "/");
   if (!url.pathname.endsWith("/")) url.pathname += "/";
   url.search = "";
   url.hash = "";
@@ -44,16 +48,19 @@ export function parseConnectionParams(
   const page = new URL(href);
   const params = page.searchParams;
   const bases: string[] = [];
+  if (page.protocol === "http:" || page.protocol === "https:") {
+    bases.push(pageBase(href));
+  }
   const explicit = params.get("hgd") || params.get("host");
   if (explicit) {
     try {
-      bases.push(explicitBase(explicit, page.protocol));
+      const base = explicitBase(explicit, page.protocol);
+      if (!bases.includes(base)) bases.push(base);
     } catch {
-      // invalid value: fall back to the page location
+      // invalid value: ignore
     }
   }
-  const own = pageBase(href);
-  if (!bases.includes(own)) bases.push(own);
+  if (bases.length === 0) bases.push(pageBase(href));
   return {
     bases,
     token: params.get("token") || undefined,
