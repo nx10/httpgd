@@ -605,7 +605,11 @@ void WebServer::setup()
             {
               // Too many requests wait for R already.
               now = plot_response(call->handle(), req.url_params, 0, true, &busy);
-              busy = false;
+              if (busy)
+              {
+                now = r_busy_response();
+                busy = false;
+              }
             }
             if (!busy)
             {
@@ -888,13 +892,15 @@ bool WebServer::defer(const crow::request& t_req, crow::response& t_res,
   // post. The pending response keeps the connection alive until end(); Crow
   // (patched) closes the connection after it, so pipelined requests can not
   // reuse req and res meanwhile.
-  asio::io_context* ioc = t_req.io_context;
+  auto pending = std::make_shared<PendingResponse>();
+  pending->ioc = t_req.io_context;
+  pending->res = &t_res;
   {
     std::lock_guard<std::mutex> _(m_mtx_calls);
-    ++m_deferred;
+    m_pending.push_back(pending);
   }
   const bool queued = m_r_tasks.post(
-      [this, ioc, &t_res, fun = std::move(t_fun)]()
+      [this, pending, fun = std::move(t_fun)]()
       {
         auto result = std::make_shared<crow::response>(crow::status::SERVICE_UNAVAILABLE);
         if (!m_closing)
@@ -908,33 +914,50 @@ bool WebServer::defer(const crow::request& t_req, crow::response& t_res,
             *result = crow::response(crow::status::INTERNAL_SERVER_ERROR);
           }
         }
-        asio::post(*ioc,
-                   [this, &t_res, result]()
-                   {
-                     t_res.code = result->code;
-                     t_res.body = std::move(result->body);
-                     for (const auto& header : result->headers)
-                     {
-                       t_res.add_header(header.first, header.second);
-                     }
-                     t_res.end();  // t_res may be gone after this
-                     deferred_done();
-                   });
+        asio::post(*pending->ioc, [this, pending, result]()
+                   { complete_pending(pending, std::move(*result)); });
       });
   if (!queued)
   {
-    deferred_done();
+    std::lock_guard<std::mutex> _(m_mtx_calls);
+    m_pending.remove(pending);
   }
   return queued;
 }
 
-void WebServer::deferred_done()
+void WebServer::complete_pending(const std::shared_ptr<PendingResponse>& t_pending,
+                                 crow::response t_result)
 {
-  std::lock_guard<std::mutex> _(m_mtx_calls);
-  if (--m_deferred == 0)
+  // Unregisters on any exit, also if end() throws (a write to a gone client).
+  struct unregister
   {
-    m_cv_calls.notify_all();
+    WebServer* server;
+    const std::shared_ptr<PendingResponse>& pending;
+
+    ~unregister()
+    {
+      std::lock_guard<std::mutex> _(server->m_mtx_calls);
+      server->m_pending.remove(pending);
+      if (server->m_pending.empty())
+      {
+        server->m_cv_calls.notify_all();
+      }
+    }
+  } guard{this, t_pending};
+
+  if (t_pending->done)
+  {
+    return;
   }
+  t_pending->done = true;
+  auto& res = *t_pending->res;
+  res.code = t_result.code;
+  res.body = std::move(t_result.body);
+  for (const auto& header : t_result.headers)
+  {
+    res.add_header(header.first, header.second);
+  }
+  res.end();  // res may be gone after this
 }
 
 WebServer::TaskPool::TaskPool(std::size_t t_threads, std::size_t t_max_queued)
@@ -1123,8 +1146,26 @@ void WebServer::device_close()
     m_closing = true;
     // Requests in flight finish (unigd releases calls waiting for R, busy
     // right here) and their responses go out while the server still runs.
-    m_cv_calls.wait_for(lock, std::chrono::seconds(5),
-                        [this]() { return m_device_calls == 0 && m_deferred == 0; });
+    const auto settled = [this]()
+    {
+      return m_device_calls == 0 && m_pending.empty();
+    };
+    if (!m_cv_calls.wait_for(lock, std::chrono::seconds(5), settled))
+    {
+      // Answer the rest now, so no client waits for a server that is gone.
+      for (const auto& pending : m_pending)
+      {
+        asio::post(*pending->ioc,
+                   [this, pending]()
+                   {
+                     complete_pending(
+                         pending, crow::response(crow::status::SERVICE_UNAVAILABLE,
+                                                 "text/plain", "The device is closing."));
+                   });
+      }
+      m_cv_calls.wait_for(lock, std::chrono::seconds(1),
+                          [this]() { return m_pending.empty(); });
+    }
   }
   if (!stop_server())
   {

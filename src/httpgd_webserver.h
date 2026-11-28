@@ -5,6 +5,7 @@
 #include <condition_variable>
 #include <deque>
 #include <functional>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -156,7 +157,17 @@ class WebServer
   std::mutex m_mtx_calls;
   std::condition_variable m_cv_calls;
   int m_device_calls = 0;
-  int m_deferred = 0;  // responses not yet completed by defer()
+
+  // A response completed after its handler returned (defer()). Completed
+  // once, on its connection's IO thread.
+  struct PendingResponse
+  {
+    asio::io_context* ioc{nullptr};
+    crow::response* res{nullptr};
+    bool done{false};  // IO thread only
+  };
+
+  std::list<std::shared_ptr<PendingResponse>> m_pending;  // m_mtx_calls
   std::mutex m_mtx_start_error;
   std::string m_start_error;
   // Last member: joined before anything its tasks use is destroyed.
@@ -174,7 +185,9 @@ class WebServer
   // untouched) if too many tasks are queued.
   bool defer(const crow::request& t_req, crow::response& t_res,
              std::function<crow::response()> t_fun);
-  void deferred_done();
+  // IO thread of t_pending only.
+  void complete_pending(const std::shared_ptr<PendingResponse>& t_pending,
+                        crow::response t_result);
   void setup();
   void run();
   bool wait_for_start();

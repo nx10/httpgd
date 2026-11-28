@@ -66,14 +66,20 @@
       the response, and `prepare_buffers()` resets it, so the connection was
       destroyed in the middle of `complete_request()`.
     - **http_connection.h `handle()`, `response_pending()`, parser.h
-      `on_message_complete()`, `feed()`** - after a handler that leaves its
-      response pending, the parser stops (the rest of the read, i.e.
-      pipelined requests, is dropped) and the connection closes after the
-      response (`Connection: close`). Before, a pipelined request in the same
-      read was parsed into the pending request's `req_` and handled into its
-      `res`. Closing also covers the streamed write branch of
-      `do_write_general()`, which never restarts reading after a deferred
-      response.
+      `on_message_complete()`, `feed()`** - `handle()` records in `deferred_`
+      that the handler returned without completing the response (other
+      responses keep the connection alive as before). The parser then stops
+      (the rest of the read, i.e. pipelined requests, is dropped) and the
+      connection closes after the response (`Connection: close`). Before, a
+      pipelined request in the same read was parsed into the pending
+      request's `req_` and handled into its `res`. Reading is not resumed
+      after a deferred response, which also avoids the streamed write branch
+      of `do_write_general()`, which never restarts reading.
+    - **http_connection.h `complete_request()`, `drain_and_close()`** - after
+      a deferred response, the connection sends FIN and reads and drops the
+      remaining input until the client closes or the deadline passes, instead
+      of closing with unread input (which resets the connection and can lose
+      the response).
 
 httpgd also builds Crow with `CROW_DISABLE_STATIC_DIR` (`src/Makevars*`), which
 removes the built-in `/static/<path>` route serving `static/` of the working

@@ -199,11 +199,15 @@ namespace crow
                     };
                     need_to_call_after_handlers_ = true;
                     handler_->handle(req_, res, routing_handle_result_);
-                    // httpgd patch: a response completed later closes the
-                    // connection, see response_pending().
-                    if (!res.completed_)
+                    // httpgd patch: the handler returned without completing
+                    // the response, which is completed later (deferred), see
+                    // response_pending(). A completed response has run
+                    // complete_request(), which resets the flag.
+                    deferred_ = need_to_call_after_handlers_;
+                    if (deferred_)
                     {
                         close_connection_ = true;
+                        add_keep_alive_ = false;
                         res.set_header("connection", "close");
                     }
                     else if (add_keep_alive_)
@@ -227,12 +231,19 @@ namespace crow
         /// restarts reading.
         bool response_pending() const
         {
-            return need_to_call_after_handlers_ && !res.completed_;
+            return deferred_;
         }
 
         /// Call the after handle middleware and send the write the response to the connection.
         void complete_request()
         {
+            // httpgd patch: see response_pending(). Closed by drain_and_close().
+            const bool deferred = deferred_;
+            if (deferred)
+            {
+                deferred_ = false;
+                close_connection_ = false;
+            }
             CROW_LOG_INFO << "Response: " << this << ' ' << req_.raw_url << ' ' << res.code << ' ' << close_connection_;
             res.is_alive_helper_ = nullptr;
 
@@ -286,6 +297,41 @@ namespace crow
             {
                 do_write_general();
             }
+            if (deferred)
+            {
+                drain_and_close();
+            }
+        }
+
+        /// httpgd patch: after a deferred response, send FIN, then read and
+        /// drop what the client still sends (e.g. pipelined requests) until it
+        /// closes or the deadline passes. Closing with unread input would reset
+        /// the connection, and the client could lose the response.
+        void drain_and_close()
+        {
+            if (!adaptor_.is_open())
+            {
+                return;
+            }
+            adaptor_.shutdown_write();
+            start_deadline();
+            drain_input();
+        }
+
+        void drain_input()
+        {
+            auto self = this->shared_from_this();
+            adaptor_.socket().async_read_some(
+              asio::buffer(buffer_),
+              [self](const error_code& ec, std::size_t /*bytes_transferred*/) {
+                  if (ec)
+                  {
+                      self->cancel_deadline_timer();
+                      self->adaptor_.close();
+                      return;
+                  }
+                  self->drain_input();
+              });
         }
 
     private:
@@ -629,6 +675,7 @@ namespace crow
 
         bool continue_requested{};
         bool need_to_call_after_handlers_{};
+        bool deferred_{}; // httpgd patch, see response_pending()
         bool need_to_start_read_after_complete_{};
         bool add_keep_alive_{};
 
