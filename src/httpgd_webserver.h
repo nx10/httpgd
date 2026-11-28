@@ -3,11 +3,14 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <unordered_set>
+#include <vector>
 
 #include <crow.h>
 #include <crow/middlewares/cors.h>
@@ -80,6 +83,30 @@ class WebServer
     bool m_ok;
   };
 
+  // Threads for requests that may wait for R's main thread.
+  static constexpr std::size_t R_TASK_THREADS = 4;
+
+  class TaskPool
+  {
+   public:
+    explicit TaskPool(std::size_t t_threads);
+    // Runs the queued tasks, then joins.
+    ~TaskPool();
+    TaskPool(const TaskPool&) = delete;
+    TaskPool& operator=(const TaskPool&) = delete;
+
+    void post(std::function<void()> t_task);
+
+   private:
+    std::mutex m_mutex;
+    std::condition_variable m_cv;
+    std::deque<std::function<void()>> m_tasks;
+    bool m_stop{false};
+    std::vector<std::thread> m_threads;
+
+    void work();
+  };
+
  public:
   WebServer(const HttpgdServerConfig& t_config);
 
@@ -126,8 +153,17 @@ class WebServer
   int m_device_calls = 0;
   std::mutex m_mtx_start_error;
   std::string m_start_error;
+  // Last member: joined before anything its tasks use is destroyed.
+  TaskPool m_r_tasks{R_TASK_THREADS};
 
   crow::json::wvalue state_json(const unigd_device_state& state);
+  crow::response plot_response(UNIGD_HANDLE t_handle, const crow::query_string& t_params);
+  crow::response remove_response(UNIGD_HANDLE t_handle,
+                                 const crow::query_string& t_params);
+  crow::response clear_response(UNIGD_HANDLE t_handle);
+  // Runs t_fun on m_r_tasks and completes t_res with its result.
+  void defer(const crow::request& t_req, crow::response& t_res,
+             std::function<crow::response()> t_fun);
   void setup();
   void run();
   bool wait_for_start();

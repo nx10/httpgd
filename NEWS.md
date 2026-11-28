@@ -1,5 +1,7 @@
 # httpgd (development version)
 
+- The server no longer stops responding while R is busy, for example under Rserve or during a long computation (#144). Requests that need R (a plot at a new size, `/remove`, `/clear`) no longer run on the request workers, and they wait at most 1.5 seconds for R to start them; a request R has started still runs to completion. If R does not start it in time, `/plot` returns the stored plot at its stored size (with `Cache-Control: no-store`), `/remove` and `/clear` return 503, and clients are notified with a new `upid` once R is available again, so the viewer asks again. `/state`, thumbnails and static files are always answered at once. Requires unigd 0.2.0.9002 or later.
+- The server now runs 4 request workers. Before, it ran 1 (the comment said 2), so one request waiting for R held up all others.
 - New "Remote access" vignette: host, port and token, security notes, SSH port forwarding, reverse proxies (nginx, Caddy) and editor proxies (code-server, JupyterHub, RStudio Server), the `hgd` URL parameter and the polling fallback (#229).
 - New `title` argument to `hgd()` (and option `httpgd.title`) and new `hgd_title()` to get or set the browser tab title of connected clients, useful to tell several R sessions apart (#232, @r2evans).
 - An inactive device is shown as a small "Device inactive" banner in the history sidebar (or a badge when the sidebar is hidden) instead of an overlay that blocks the plot view (#233, @r2evans).

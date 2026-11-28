@@ -58,6 +58,13 @@
     the rewritten `url`. httpgd's log handler drops Crow's log messages; this
     only matters when debugging.
 
+11. **http_connection.h:217** - `complete_request()` keeps a reference to its
+    connection while it runs. A response completed after the handler returned
+    (`res.end()` posted to the connection's IO thread, which httpgd does for
+    requests that wait for R) holds the only reference to the connection in
+    its completion handler, and `prepare_buffers()` resets that handler, so
+    the connection was destroyed in the middle of `complete_request()`.
+
 httpgd also builds Crow with `CROW_DISABLE_STATIC_DIR` (`src/Makevars*`), which
 removes the built-in `/static/<path>` route serving `static/` of the working
 directory.

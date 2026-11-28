@@ -11,7 +11,9 @@
 
 // #include <R_ext/GraphicsEngine.h>
 
+#include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "httpgd_rng.h"
@@ -119,4 +121,10 @@
     cpp11::stop("Length needs to be 0 or higher.");
   }
   return httpgd::rng::token(len);
+}
+
+// Tests only: keeps R busy in C code that processes no events.
+[[cpp11::register]] void httpgd_test_block_(int ms)
+{
+  std::this_thread::sleep_for(std::chrono::milliseconds(ms));
 }
