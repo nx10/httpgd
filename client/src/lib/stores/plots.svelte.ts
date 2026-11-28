@@ -17,7 +17,7 @@ class PlotsStore {
   // upid each plot had when it was last the newest plot.
   private thumbUpids = $state.raw<Record<PlotId, string>>({});
 
-  host = "";
+  base = "";
   token?: string;
 
   get currentPlotId(): PlotId | null {
@@ -37,8 +37,8 @@ class PlotsStore {
     return Math.ceil((this.zoom / SCALE_DEFAULT) * 100) + "%";
   }
 
-  configure(host: string, token?: string) {
-    this.host = host;
+  configure(base: string, token?: string) {
+    this.base = base;
     this.token = token;
   }
 
@@ -78,7 +78,7 @@ class PlotsStore {
 
   getThumbnailUrl(plotId: PlotId): string {
     return getPlotUrl(
-      this.host,
+      this.base,
       { id: plotId },
       this.token,
       this.cacheKey(this.thumbUpids[plotId] ?? this.upid),
@@ -93,7 +93,7 @@ class PlotsStore {
     const id = plotId ?? this.currentPlotId;
     if (!id) return null;
     return getPlotUrl(
-      this.host,
+      this.base,
       { id, width, height, zoom: this.zoom },
       this.token,
       this.cacheKey(),

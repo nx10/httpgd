@@ -292,6 +292,10 @@ resolve_endpoint <- function(endpoint) {
 #' Note: If the included client is used set `websockets=0` or
 #' `sidebar=0` to turn off WebSocket or plot history sidebar.
 #'
+#' The client finds the server relative to the page it was loaded from, so it
+#' also works behind reverse proxies that serve it under a path prefix. See
+#' the "Remote access and proxies" section of the README.
+#'
 #' @param endpoint API endpoint. The default, `"live"` is the HTML/JS
 #'   plot viewer. Can be set to a numeric plot index (1-based, `0` is the
 #'   last plot, as in [unigd::ugd_id()]) or a plot ID returned by
@@ -299,10 +303,14 @@ resolve_endpoint <- function(endpoint) {
 #'   (SVG unless a `renderer` query parameter is given). An index or ID
 #'   that matches no plot gives a URL that returns 404.
 #' @param which Which device (ID).
-#' @param host Replaces hostname.
+#' @param host Replaces hostname. Can also be a base URL with scheme and
+#'   optional path prefix (for example `"https://example.com/proxy/8888"`) to
+#'   link to a server behind a reverse proxy; `port` is then not added.
 #' @param port Replaces port.
-#' @param explicit Ads `hgd={host}:{port}` query parameter. Needed for host
-#'   resolution in some editors.
+#' @param explicit Adds a `hgd={host}:{port}` query parameter (or
+#'   `hgd={host}` for a base URL `host`) that tells the client which server
+#'   to connect to. Needed for host resolution in some editors. The client
+#'   falls back to the page location when that server is unreachable.
 #' @param omit_token Should the security token be omitted from the URL.
 #' @param \\dots Other query parameters that will be appended to the URL.
 #'   These override the `index` or `id` generated from `endpoint`.
@@ -343,14 +351,24 @@ hgd_url <- function(endpoint = "live",
     det$port <- paste(port)
   }
 
+  if (grepl("^[A-Za-z][A-Za-z0-9+.-]*://", det$host)) {
+    base <- sub("/+$", "", det$host)
+    hgd <- base
+  } else {
+    hgd <- sprintf("%s:%s", det$host, det$port)
+    base <- paste0("http://", hgd)
+  }
+
+  if (explicit) {
+    qry["hgd"] <- hgd
+  }
   if (!omit_token && (nchar(det$token) > 0)) {
     qry["token"] <- det$token
   }
 
   sprintf(
-    "http://%s:%s/%s%s",
-    det$host,
-    det$port,
+    "%s/%s%s",
+    base,
     ep$path,
     ifelse(length(qry) == 0, "", paste0("?", build_http_query(qry)))
   )

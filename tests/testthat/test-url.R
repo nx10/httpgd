@@ -86,3 +86,48 @@ test_that("Unmatched plot index or ID is not found", {
   expect_equal(st_remove_id, 404)
   expect_equal(n_plots, 2)
 })
+
+test_that("hgd_url explicit adds the hgd parameter (#253)", {
+  skip_on_cran()
+  hgd(token = "tok123", silent = TRUE)
+  port <- hgd_details()$port
+  url_explicit <- hgd_url(explicit = TRUE)
+  url_host <- hgd_url(explicit = TRUE, host = "example.com", port = 99)
+  url_plain <- hgd_url()
+  dev.off()
+  expect_equal(
+    url_explicit,
+    sprintf(
+      "http://127.0.0.1:%s/live?hgd=127.0.0.1%%3A%s&token=tok123",
+      port,
+      port
+    )
+  )
+  expect_equal(
+    url_host,
+    "http://example.com:99/live?hgd=example.com%3A99&token=tok123"
+  )
+  expect_false(grepl("hgd=", url_plain, fixed = TRUE))
+})
+
+test_that("hgd_url accepts a base URL as host", {
+  skip_on_cran()
+  hgd(token = "tok123", silent = TRUE)
+  url_proxy <- hgd_url(host = "https://example.com/proxy/8888/")
+  url_proxy_explicit <- hgd_url(
+    host = "https://example.com/proxy/8888",
+    explicit = TRUE,
+    omit_token = TRUE
+  )
+  url_plot <- hgd_url(0, host = "http://example.com/p/abc")
+  dev.off()
+  expect_equal(url_proxy, "https://example.com/proxy/8888/live?token=tok123")
+  expect_equal(
+    url_proxy_explicit,
+    paste0(
+      "https://example.com/proxy/8888/live?hgd=",
+      utils::URLencode("https://example.com/proxy/8888", reserved = TRUE)
+    )
+  )
+  expect_equal(url_plot, "http://example.com/p/abc/plot?token=tok123")
+})

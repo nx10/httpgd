@@ -23,7 +23,7 @@
 
   async function handleRemove(plotId: string) {
     try {
-      await removePlot(plotsStore.host, { id: plotId }, plotsStore.token);
+      await removePlot(plotsStore.base, { id: plotId }, plotsStore.token);
     } catch {
       uiStore.showToast("Failed to remove plot", "error");
     }

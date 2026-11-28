@@ -32,14 +32,14 @@
 
   onMount(() => {
     const params = parseConnectionParams();
-    plotsStore.configure(params.host, params.token);
+    plotsStore.configure(params.bases[0], params.token);
 
     if (params.sidebarHidden) {
       uiStore.sidebarVisible = false;
     }
 
     connection = new Connection(
-      params.host,
+      params.bases[0],
       params.token,
       params.allowWebsockets,
       {
@@ -130,7 +130,7 @@
     const plotId = plotsStore.currentPlotId;
     if (!plotId) return;
     try {
-      await removePlot(plotsStore.host, { id: plotId }, plotsStore.token);
+      await removePlot(plotsStore.base, { id: plotId }, plotsStore.token);
     } catch {
       uiStore.showToast("Failed to remove plot", "error");
     }
@@ -138,7 +138,7 @@
 
   async function handleClear() {
     try {
-      await clearPlots(plotsStore.host, plotsStore.token);
+      await clearPlots(plotsStore.base, plotsStore.token);
     } catch {
       uiStore.showToast("Failed to clear plots", "error");
     }

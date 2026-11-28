@@ -6,7 +6,7 @@ import type {
   PlotRequest,
   RemoveRequest,
 } from "./types";
-import { httpUrl } from "./url";
+import { apiUrl } from "./url";
 
 function headers(token?: string): HeadersInit {
   const h: Record<string, string> = {};
@@ -16,69 +16,69 @@ function headers(token?: string): HeadersInit {
   return h;
 }
 
-async function fetchOk(url: string, token?: string): Promise<Response> {
+async function fetchOk(url: URL, token?: string): Promise<Response> {
   const res = await fetch(url, { headers: headers(token) });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
   return res;
 }
 
-async function fetchJson<T>(url: string, token?: string): Promise<T> {
+async function fetchJson<T>(url: URL, token?: string): Promise<T> {
   return (await fetchOk(url, token)).json();
 }
 
 export async function fetchState(
-  host: string,
+  base: string,
   token?: string,
 ): Promise<StateResponse> {
-  return fetchJson<StateResponse>(`${httpUrl(host)}/state`, token);
+  return fetchJson<StateResponse>(apiUrl(base, "state"), token);
 }
 
 export async function fetchPlots(
-  host: string,
+  base: string,
   token?: string,
 ): Promise<PlotsResponse> {
-  return fetchJson<PlotsResponse>(`${httpUrl(host)}/plots`, token);
+  return fetchJson<PlotsResponse>(apiUrl(base, "plots"), token);
 }
 
 export async function fetchRenderers(
-  host: string,
+  base: string,
   token?: string,
 ): Promise<RendererResponse[]> {
   const data = await fetchJson<{ renderers: RendererResponse[] }>(
-    `${httpUrl(host)}/renderers`,
+    apiUrl(base, "renderers"),
     token,
   );
   return data.renderers;
 }
 
 export async function fetchInfo(
-  host: string,
+  base: string,
   token?: string,
 ): Promise<InfoResponse> {
-  return fetchJson<InfoResponse>(`${httpUrl(host)}/info`, token);
+  return fetchJson<InfoResponse>(apiUrl(base, "info"), token);
 }
 
 export async function removePlot(
-  host: string,
+  base: string,
   req: RemoveRequest,
   token?: string,
 ): Promise<void> {
-  const url = new URL(`${httpUrl(host)}/remove`);
+  const url = apiUrl(base, "remove");
   url.searchParams.set("id", req.id);
-  await fetchOk(url.toString(), token);
+  await fetchOk(url, token);
 }
 
-export async function clearPlots(host: string, token?: string): Promise<void> {
-  await fetchOk(`${httpUrl(host)}/clear`, token);
+export async function clearPlots(base: string, token?: string): Promise<void> {
+  await fetchOk(apiUrl(base, "clear"), token);
 }
 
 export function getPlotUrl(
-  host: string,
+  base: string,
   req: PlotRequest,
   token?: string,
   cacheStr?: string,
 ): string {
-  const url = new URL(`${httpUrl(host)}/plot`);
+  const url = apiUrl(base, "plot");
   if (req.id) url.searchParams.set("id", req.id);
   if (req.renderer) url.searchParams.set("renderer", req.renderer);
   if (req.width != null)

@@ -24,12 +24,16 @@ that matches no plot gives a URL that returns 404.}
 
 \item{which}{Which device (ID).}
 
-\item{host}{Replaces hostname.}
+\item{host}{Replaces hostname. Can also be a base URL with scheme and
+optional path prefix (for example \code{"https://example.com/proxy/8888"}) to
+link to a server behind a reverse proxy; \code{port} is then not added.}
 
 \item{port}{Replaces port.}
 
-\item{explicit}{Ads \code{hgd={host}:{port}} query parameter. Needed for host
-resolution in some editors.}
+\item{explicit}{Adds a \code{hgd={host}:{port}} query parameter (or
+\code{hgd={host}} for a base URL \code{host}) that tells the client which server
+to connect to. Needed for host resolution in some editors. The client
+falls back to the page location when that server is unreachable.}
 
 \item{omit_token}{Should the security token be omitted from the URL.}
 
@@ -46,6 +50,10 @@ This function will only work after starting a device with \code{\link[=hgd]{hgd(
 \details{
 Note: If the included client is used set \code{websockets=0} or
 \code{sidebar=0} to turn off WebSocket or plot history sidebar.
+
+The client finds the server relative to the page it was loaded from, so it
+also works behind reverse proxies that serve it under a path prefix. See
+the "Remote access and proxies" section of the README.
 }
 \examples{
 \dontrun{
