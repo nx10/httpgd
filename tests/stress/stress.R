@@ -376,8 +376,13 @@
   }
 
   # The server's view must match R's in the exact phase. /plots does not
-  # need R's thread, so this session can ask its own server.
+  # need R's thread, so this session can ask its own server. But before R
+  # writes to a socket it runs the input handlers that are ready, on POSIX
+  # also httpgd's R tasks (R_SocketWait()), for as long as clients queue
+  # more. The request is late if it may have gone out after the server's
+  # 5 s idle timeout closed the connection.
   http_get <- function(d, path) {
+    t0 <- now()
     con <- socketConnection("127.0.0.1", d$port,
       blocking = TRUE, open = "r+b",
       timeout = 10
@@ -387,14 +392,22 @@
       "GET ", path, " HTTP/1.1\r\nHost: 127.0.0.1\r\n",
       "X-HTTPGD-TOKEN: ", d$token, "\r\nConnection: close\r\n\r\n"
     )), con)
+    late <- now() - t0 > 4
     lines <- readLines(con, warn = FALSE)
-    list(status = lines[1], body = paste(lines[-1], collapse = "\n"))
+    list(
+      status = lines[1], body = paste(lines[-1], collapse = "\n"),
+      late = late
+    )
   }
 
   check_http <- function(d) {
     r <- tryCatch(http_get(d, "/plots"), error = function(e) e)
     if (inherits(r, "error")) {
       fail("http_plots", d$key, ": ", conditionMessage(r))
+      return(invisible())
+    }
+    if (is.na(r$status) && r$late) {
+      self$counts <- bump(counts, "http_late")
       return(invisible())
     }
     if (!grepl(" 200 ", r$status)) {
