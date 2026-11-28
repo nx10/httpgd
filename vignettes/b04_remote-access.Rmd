@@ -138,7 +138,7 @@ Browser-based editors and notebook servers often include a proxy for ports on th
 | code-server, port subdomains | `https://8888.<proxy-domain>/live?token=...` | Yes, no prefix |
 | JupyterHub with `jupyter-server-proxy`, `/proxy/<port>/` | `https://<hub>/user/<name>/proxy/8888/live?token=...` | Yes |
 | `jupyter-server-proxy`, `/proxy/absolute/<port>/` | | No, keeps the prefix |
-| RStudio Server, Posit Workbench | Viewer pane, via `hgd_view()` | Yes |
+| RStudio Server, Posit Workbench | Viewer pane, via `hgd_view()` | Expected to work (not yet confirmed, see [#183](https://github.com/nx10/httpgd/issues/183)) |
 
 For example, on code-server:
 
