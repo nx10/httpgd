@@ -1,10 +1,18 @@
 # Workflow derived from https://github.com/r-lib/actions/tree/v2/examples
 # Need help debugging build failures? Start at https://github.com/r-lib/actions#where-to-find-help
+#
+# Core platforms run on every push and PR. Extended platforms run weekly, on
+# manual dispatch, and before each CRAN release (release-cran.yaml calls this
+# workflow).
 on:
   push:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+  schedule:
+    - cron: '41 3 * * 0'
+  workflow_dispatch:
+  workflow_call:
 
 name: R-CMD-check
 
@@ -26,18 +34,16 @@ jobs:
       matrix:
         config:
           - {os: macos-latest,    r: 'release'}
-          - {os: macos-latest,    r: 'oldrel-1'}
           - {os: windows-latest,  r: 'release'}
           - {os: ubuntu-latest,   r: 'devel', http-user-agent: 'release'}
           - {os: ubuntu-latest,   r: 'release'}
           - {os: ubuntu-latest,   r: 'oldrel-1'}
-          - {os: ubuntu-latest,   r: 'oldrel-2'}
 
-    env:
+    env: &check-env
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
 
-    steps:
+    steps: &check-steps
       - uses: actions/checkout@v7
 
       - uses: r-lib/actions/setup-pandoc@v2
@@ -63,6 +69,27 @@ jobs:
         with:
           upload-snapshots: true
           build_args: 'c("--no-manual","--compact-vignettes=gs+qpdf")'
+          error-on: '"warning"'
+
+  R-CMD-check-extended:
+    # Skipped on push and PR. A called workflow sees the caller's event, so a
+    # release run arrives here as 'release' (or 'workflow_dispatch').
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+
+    runs-on: ${{ matrix.config.os }}
+
+    name: ${{ matrix.config.os }} (${{ matrix.config.r }})
+
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - {os: macos-latest,    r: 'oldrel-1'}
+          - {os: ubuntu-latest,   r: 'oldrel-2'}
+
+    env: *check-env
+
+    steps: *check-steps
 
   clang-check:
     runs-on: ubuntu-latest
@@ -107,3 +134,4 @@ jobs:
         with:
           upload-snapshots: true
           build_args: 'c("--no-manual","--compact-vignettes=gs+qpdf")'
+          error-on: '"warning"'
