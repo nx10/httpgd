@@ -51,12 +51,17 @@ class PlotsStore {
   updatePlots(data: PlotsResponse) {
     const upid = data.state.upid.toString();
     // Only the newest plot can change. unigd draws on the last page, which is
-    // an older plot again once the newest is removed, so each plot keeps the
-    // upid from when it was last newest rather than a bare URL.
+    // an older plot again once the newest is removed. A plot may have changed
+    // since the last update iff it was newest at some point in between, i.e.
+    // no plot after it in the previous list survives (removed plots never
+    // return). Those take the current upid, the rest keep their key.
+    const current = new Set(data.plots.map((p) => p.id));
+    const lastKept = this.plots.findLastIndex((p) => current.has(p.id));
+    const unchanged = new Set(this.plots.slice(0, lastKept).map((p) => p.id));
     const next: Record<PlotId, string> = {};
-    for (const p of data.plots) next[p.id] = this.thumbUpids[p.id] ?? upid;
-    const newest = data.plots.at(-1);
-    if (newest) next[newest.id] = upid;
+    for (const p of data.plots) {
+      next[p.id] = unchanged.has(p.id) ? (this.thumbUpids[p.id] ?? upid) : upid;
+    }
     this.thumbUpids = next;
 
     this.plots = data.plots;
