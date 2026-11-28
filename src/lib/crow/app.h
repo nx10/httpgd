@@ -565,6 +565,9 @@ namespace crow
 #endif
             {
                 // TODO(EDev): Move these 6 lines to a method in http_server.
+                // httpgd patch: websockets_ is shared with the IO threads. close()
+                // only posts to them, so holding the lock here cannot deadlock.
+                std::lock_guard<std::mutex> websockets_lock(websockets_mutex_);
                 std::vector<crow::websocket::connection*> websockets_to_close = websockets_;
                 for (auto websocket : websockets_to_close)
                 {
@@ -577,11 +580,13 @@ namespace crow
 
         void add_websocket(crow::websocket::connection* conn)
         {
+            std::lock_guard<std::mutex> websockets_lock(websockets_mutex_);
             websockets_.push_back(conn);
         }
 
         void remove_websocket(crow::websocket::connection* conn)
         {
+            std::lock_guard<std::mutex> websockets_lock(websockets_mutex_);
             websockets_.erase(std::remove(websockets_.begin(), websockets_.end(), conn), websockets_.end());
         }
 
@@ -792,6 +797,7 @@ namespace crow
         std::condition_variable cv_started_;
         std::mutex start_mutex_;
         std::vector<crow::websocket::connection*> websockets_;
+        std::mutex websockets_mutex_; // httpgd patch
     };
 
     /// \brief Alias of Crow<Middlewares...>. Useful if you want
