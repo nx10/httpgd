@@ -68,6 +68,7 @@ jobs:
         with:
           upload-snapshots: true
           build_args: 'c("--no-manual","--compact-vignettes=gs+qpdf")'
+          error-on: '"warning"'
 
   R-CMD-check-extended:
     # Skipped on push and PR. A called workflow sees the caller's event, so a
@@ -131,3 +132,4 @@ jobs:
         with:
           upload-snapshots: true
           build_args: 'c("--no-manual","--compact-vignettes=gs+qpdf")'
+          error-on: '"warning"'

@@ -9,12 +9,16 @@ permissions:
   contents: read
 
 jobs:
-  # Full R CMD check matrix (core + extended); the release is gated on it.
+  # Runs ALL jobs of R-CMD-check.yaml (core, special and extended); the
+  # release is gated on every one of them.
   check:
     uses: ./.github/workflows/R-CMD-check.yaml
 
   release:
     needs: check
+    # Only release from a published release or from master, never from a
+    # workflow_dispatch on a feature branch.
+    if: github.event_name == 'release' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: write
