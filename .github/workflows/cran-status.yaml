@@ -1,0 +1,199 @@
+# Keeps one tracking issue in sync with the package's CRAN check status. The
+# logic lives in .github/scripts/cran-status.R; the status job computes the
+# action read-only, the apply job writes it with gh.
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only print the would-be issue update, write nothing
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - .github/workflows/cran-status.yaml
+      - .github/scripts/cran-status.R
+
+name: cran-status
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  # PR dry runs never write, so they don't queue behind live runs.
+  group: cran-status-${{ github.event_name == 'pull_request' && github.ref || 'live' }}
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  LABEL: cran-checks
+  TITLE_PREFIX: "CRAN check status:"
+  DRY_RUN: ${{ (github.event_name == 'pull_request' || inputs.dry_run) && 'true' || 'false' }}
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      action: ${{ steps.state.outputs.action }}
+      number: ${{ steps.state.outputs.number }}
+      title: ${{ steps.state.outputs.title }}
+      body: ${{ steps.state.outputs.body }}
+      comment: ${{ steps.state.outputs.comment }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - name: Compute desired issue state
+        id: state
+        run: |
+          out="$RUNNER_TEMP/cran-status"
+          fields=number,title,body,state,closedAt,labels
+
+          # Tracking issues: title prefix plus our label or our body marker. The
+          # plain open listing avoids depending on search index lag.
+          tracking=$(
+            {
+              gh issue list --state open --limit 100 --json "$fields"
+              gh issue list --label "$LABEL" --state all --limit 50 --json "$fields"
+              gh issue list --search "in:title \"$TITLE_PREFIX\"" --state all --limit 50 --json "$fields"
+            } | jq -s --arg p "$TITLE_PREFIX" --arg l "$LABEL" '
+              add | unique_by(.number) | map(select(
+                (.title | startswith($p)) and
+                ((.labels | map(.name) | index($l)) or (.body | contains("<!-- cran-status-fingerprint:")))
+              ))'
+          )
+          open=$(jq -r 'map(select(.state == "OPEN")) | max_by(.number) | .number // empty' <<< "$tracking")
+          closed=$(jq -r 'map(select(.state == "CLOSED")) | max_by(.closedAt) | .number // empty' <<< "$tracking")
+
+          number=""
+          args=("$out")
+          if [ -n "$open" ]; then
+            number=$open
+            args+=("$RUNNER_TEMP/previous-body.md" open)
+            echo "Open tracking issue: #$open"
+          elif [ -n "$closed" ]; then
+            closer=$(gh api "repos/$GH_REPO/issues/$closed" --jq '.closed_by.login // ""')
+            echo "Most recent closed tracking issue: #$closed, closed by ${closer:-unknown}"
+            # Closed by the workflow means resolved; anything else is a manual close.
+            if [ "$closer" != "github-actions[bot]" ]; then
+              number=$closed
+              args+=("$RUNNER_TEMP/previous-body.md" closed)
+            fi
+          else
+            echo "No tracking issue yet"
+          fi
+          if [ -n "$number" ]; then
+            jq -r --argjson n "$number" '.[] | select(.number == $n) | .body' <<< "$tracking" > "$RUNNER_TEMP/previous-body.md"
+          fi
+
+          Rscript .github/scripts/cran-status.R "${args[@]}"
+
+          {
+            echo "action=$(cat "$out/action")"
+            echo "number=$number"
+            echo "title=$(cat "$out/title")"
+            for f in body comment; do
+              if [ -f "$out/$f.md" ]; then
+                delim="EOF_$(openssl rand -hex 16)"
+                echo "$f<<$delim"
+                cat "$out/$f.md"
+                echo "$delim"
+              fi
+            done
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Job summary
+        env:
+          ACTION: ${{ steps.state.outputs.action }}
+          NUMBER: ${{ steps.state.outputs.number }}
+          TITLE: ${{ steps.state.outputs.title }}
+          BODY: ${{ steps.state.outputs.body }}
+          COMMENT: ${{ steps.state.outputs.comment }}
+        run: |
+          {
+            echo "## cran-status: \`$ACTION\`$([ "$DRY_RUN" = true ] && echo ' (dry run, nothing written)')"
+            echo
+            echo "- Tracking issue: ${NUMBER:+#}${NUMBER:-none}"
+            echo "- Title: $TITLE"
+            if [ -n "$COMMENT" ]; then
+              printf '\n### Comment\n\n%s\n' "$COMMENT"
+            fi
+            if [ -n "$BODY" ] && [ "$ACTION" != none ] && [ "$ACTION" != skip ]; then
+              printf '\n### Issue body\n\n%s\n' "$BODY"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    needs: status
+    if: >-
+      github.event_name != 'pull_request' && !inputs.dry_run &&
+      needs.status.outputs.action != 'skip' && needs.status.outputs.action != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      ACTION: ${{ needs.status.outputs.action }}
+      NUMBER: ${{ needs.status.outputs.number }}
+      TITLE: ${{ needs.status.outputs.title }}
+      BODY: ${{ needs.status.outputs.body }}
+      COMMENT: ${{ needs.status.outputs.comment }}
+    steps:
+      - name: Apply to GitHub
+        run: |
+          printf '%s\n' "$BODY" > "$RUNNER_TEMP/body.md"
+          printf '%s\n' "$COMMENT" > "$RUNNER_TEMP/comment.md"
+
+          # Pinning may not be permitted for GITHUB_TOKEN; never fail on it.
+          pin() {
+            local id
+            id=$(gh issue view "$2" --json id --jq .id)
+            if gh api graphql -f id="$id" \
+              -f query="mutation(\$id: ID!) { $1(input: {issueId: \$id}) { issue { number } } }" > /dev/null; then
+              echo "$1 #$2: done"
+            else
+              echo "::warning::$1 #$2 failed, continuing"
+            fi
+          }
+
+          case "$ACTION" in
+            create)
+              if ! gh label list --search "$LABEL" --json name --jq '.[].name' | grep -qx "$LABEL"; then
+                gh label create "$LABEL" --color B60205 --description "CRAN check status tracking"
+              fi
+              url=$(gh issue create --title "$TITLE" --label "$LABEL" --body-file "$RUNNER_TEMP/body.md")
+              echo "Created $url"
+              pin pinIssue "${url##*/}"
+              ;;
+            update)
+              gh issue edit "$NUMBER" --body-file "$RUNNER_TEMP/body.md"
+              ;;
+            comment)
+              gh issue edit "$NUMBER" --body-file "$RUNNER_TEMP/body.md"
+              gh issue comment "$NUMBER" --body-file "$RUNNER_TEMP/comment.md"
+              ;;
+            reopen)
+              gh issue reopen "$NUMBER"
+              gh issue edit "$NUMBER" --body-file "$RUNNER_TEMP/body.md"
+              gh issue comment "$NUMBER" --body-file "$RUNNER_TEMP/comment.md"
+              pin pinIssue "$NUMBER"
+              ;;
+            close)
+              gh issue edit "$NUMBER" --body-file "$RUNNER_TEMP/body.md"
+              gh issue comment "$NUMBER" --body-file "$RUNNER_TEMP/comment.md"
+              pin unpinIssue "$NUMBER"
+              gh issue close "$NUMBER"
+              ;;
+            *)
+              echo "::error::Unknown action '$ACTION'"
+              exit 1
+              ;;
+          esac
