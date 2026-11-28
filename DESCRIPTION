@@ -28,7 +28,7 @@ Suggests:
     knitr,
     rmarkdown,
     covr,
-    future,
+    future (>= 1.40.0),
     httr,
     jsonlite
 Roxygen: list(markdown = TRUE)
