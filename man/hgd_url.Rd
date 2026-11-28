@@ -16,8 +16,11 @@ hgd_url(
 }
 \arguments{
 \item{endpoint}{API endpoint. The default, \code{"live"} is the HTML/JS
-plot viewer. Can be set to a numeric plot index or plot ID
-(see \code{\link[unigd:ugd_id]{unigd::ugd_id()}}) to obtain the direct URL to the SVG.}
+plot viewer. Can be set to a numeric plot index (1-based, \code{0} is the
+last plot, as in \code{\link[unigd:ugd_id]{unigd::ugd_id()}}) or a plot ID returned by
+\code{\link[unigd:ugd_id]{unigd::ugd_id()}} to obtain the direct URL to the rendered plot
+(SVG unless a \code{renderer} query parameter is given). An index or ID
+that matches no plot gives a URL that returns 404.}
 
 \item{which}{Which device (ID).}
 
@@ -30,7 +33,8 @@ resolution in some editors.}
 
 \item{omit_token}{Should the security token be omitted from the URL.}
 
-\item{\\dots}{Other query parameters that will be appended to the URL.}
+\item{\\dots}{Other query parameters that will be appended to the URL.
+These override the \code{index} or \code{id} generated from \code{endpoint}.}
 }
 \value{
 URL.
@@ -48,8 +52,9 @@ Note: If the included client is used set \code{websockets=0} or
 
 hgd()
 my_url <- hgd_url()
-hgd_url(0)
-hgd_url(plot_id(), width = 800, height = 600)
+hgd_url(0) # last plot
+hgd_url(1, renderer = "png") # first plot
+hgd_url(unigd::ugd_id(), width = 800, height = 600)
 
 dev.off()
 }

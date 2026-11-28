@@ -52,22 +52,24 @@ inline std::experimental::optional<UNIGD_PLOT_ID> req_find_id(unigd_api_v1* api,
     return std::experimental::nullopt;
   }
   const auto p_id = param_to<UNIGD_PLOT_ID>(req.url_params.get("id"));
-  if (p_id)
-  {
-    return p_id;
-  }
   const auto p_index = param_to<UNIGD_PLOT_ID>(req.url_params.get("index"));
-  if (!p_index)
+  if (!p_id && !p_index)
   {
     return std::experimental::nullopt;
   }
 
+  // Check the id exists; unigd treats unknown ids as the last plot
   std::experimental::optional<UNIGD_PLOT_ID> re = std::experimental::nullopt;
   unigd_find_results qr;
-  const auto handle = api->device_plots_find(ugd_handle, *p_index, 1, &qr);
-  if (qr.size > 0)
+  const auto handle = p_id ? api->device_plots_find(ugd_handle, 0, 0, &qr)
+                           : api->device_plots_find(ugd_handle, *p_index, 1, &qr);
+  for (UNIGD_PLOT_INDEX i = 0; i < qr.size; ++i)
   {
-    re = qr.ids[0];
+    if (!p_id || qr.ids[i] == *p_id)
+    {
+      re = qr.ids[i];
+      break;
+    }
   }
   api->device_plots_find_destroy(handle);
   return re;
@@ -355,7 +357,13 @@ void WebServer::run()
               width = p_width.value_or(-1);
               height = p_height.value_or(-1);
             }
-            const auto p_id = req_find_id(m_api, m_ugd_handle, req).value_or(-1);
+            const auto p_found = req_find_id(m_api, m_ugd_handle, req);
+            // No id or index selects the last plot; a given one must match
+            if (!p_found && (req.url_params.get("id") || req.url_params.get("index")))
+            {
+              return crow::response(crow::status::NOT_FOUND);
+            }
+            const auto p_id = p_found.value_or(-1);
             const auto p_renderer =
                 param_to<std::string>(req.url_params.get("renderer")).value_or("svg");
             const auto p_download = param_to<const char*>(req.url_params.get("download"));

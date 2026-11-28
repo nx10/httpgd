@@ -28,10 +28,9 @@
   bool recording = true;
   bool use_token = token.length();
 
-  const httpgd::web::HttpgdServerConfig conf{host,      port,      wwwpath,
-                                             cors,      use_token, token,
-                                             recording, silent,    httpgd::rng::uuid(),
-                                             title};
+  const httpgd::web::HttpgdServerConfig conf{
+      host, port, wwwpath, cors, use_token, token, recording, silent, httpgd::rng::uuid(),
+      title};
 
   return (new httpgd::web::WebServer(conf))->attach(devnum);
 }

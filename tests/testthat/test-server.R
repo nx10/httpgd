@@ -1,4 +1,6 @@
 test_that("State status OK", {
+  skip_on_cran()
+  skip_if_no_server_deps()
   hgd(token = FALSE, silent = TRUE)
   res <- fetch_get(hgd_url("state"))
   dev.off()
@@ -6,6 +8,8 @@ test_that("State status OK", {
 })
 
 test_that("State token check", {
+  skip_on_cran()
+  skip_if_no_server_deps()
   tok <- "abc123"
   hgd(token = tok, silent = TRUE)
   res_no_token <- fetch_get(
@@ -24,6 +28,8 @@ test_that("State token check", {
 })
 
 test_that("live status OK", {
+  skip_on_cran()
+  skip_if_no_server_deps()
   hgd(token = FALSE, silent = TRUE)
   plot.new()
   res <- fetch_get(hgd_url("live"))
@@ -32,6 +38,8 @@ test_that("live status OK", {
 })
 
 test_that("Render status OK", {
+  skip_on_cran()
+  skip_if_no_server_deps()
   hgd(token = FALSE, silent = TRUE)
   plot.new()
   res <- fetch_get(hgd_url("plot"))
@@ -40,6 +48,8 @@ test_that("Render status OK", {
 })
 
 test_that("All renderers OK", {
+  skip_on_cran()
+  skip_if_no_server_deps()
   hgd(token = FALSE, silent = TRUE)
   plot.new()
   vres <- vapply(unigd::ugd_renderers()$id, function(renderer_id) {
@@ -50,6 +60,8 @@ test_that("All renderers OK", {
 })
 
 test_that("Plot identical", {
+  skip_on_cran()
+  skip_if_no_server_deps()
   hgd(token = FALSE, silent = TRUE)
   plot.new()
   res <- fetch_get(hgd_url("plot", renderer = "json"))
@@ -59,6 +71,9 @@ test_that("Plot identical", {
 })
 
 test_that("Renderer info identical", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  skip_if_not_installed("jsonlite")
   hgd(token = FALSE, silent = TRUE)
   res <- fetch_get(hgd_url("renderers"))
   dev.off()
@@ -82,6 +97,9 @@ test_that("Renderer info identical", {
 })
 
 test_that("Clear plots", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  skip_if_not_installed("jsonlite")
   fetch_json_hgd <- function(...) {
     jsonlite::fromJSON(
       httr::content(
@@ -113,6 +131,8 @@ test_that("Clear plots", {
 })
 
 test_that("Delete plot", {
+  skip_on_cran()
+  skip_if_no_server_deps()
   fetch_txt_hgd <- function(...) {
     httr::content(
       fetch_get(hgd_url(...)),
@@ -143,6 +163,8 @@ test_that("Delete plot", {
 })
 
 test_that("Delete plot status", {
+  skip_on_cran()
+  skip_if_no_server_deps()
   hgd(token = FALSE, silent = TRUE)
   for (i in seq_len(10)) {
     plot(0, main = sprintf("plot_%i", i))

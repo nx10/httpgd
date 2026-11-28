@@ -6,6 +6,10 @@
 - Thumbnails no longer go stale when an older plot becomes the newest again or when a device is restarted on the same port.
 - `hgd()` validates `title` before opening the device, so an invalid title no longer leaves an orphaned device behind.
 - `hgd_details()`, `hgd_title()` and other `hgd_*()` functions now error instead of crashing R when the target device is not a httpgd device.
+- `hgd_url()` with a numeric plot index or a plot ID from `unigd::ugd_id()` now links to the rendered plot instead of a missing page (#252).
+- `/plot` and `/remove` return 404 when the requested `index` or `id` matches no plot. Before, `/plot` served the last plot and `/remove?id=` with an unknown id removed the last plot.
+- `hgd_url()` errors on endpoints that are not a single string, plot ID or plot index. Query parameters in `...` override the generated `index` or `id`.
+- Server tests are skipped on CRAN.
 
 # httpgd 2.1.4
 
@@ -51,7 +55,7 @@
 
 # httpgd 2.0.0
 
-- Split graphics rendering and R interface to seperate package 'unigd'.
+- Split graphics rendering and R interface to separate package 'unigd'.
 - Large refactoring and rewrite.
 - Numerous fixes and improvements in 'unigd' (see 'NEWS.md' there).
 - Migrate to crow web server library (due to belle being deprecated).

@@ -80,6 +80,7 @@ hgd <-
            user_fonts = getOption("httpgd.user_fonts", list()),
            reset_par = getOption("httpgd.reset_par", FALSE),
            title = getOption("httpgd.title", "httpgd")) {
+    stop_if_invalid_title(title)
     udev <- ugd(
       width / zoom,
       height / zoom,
@@ -89,6 +90,9 @@ hgd <-
       user_fonts,
       reset_par
     )
+    # Close the device if attaching fails or errors.
+    attached <- FALSE
+    on.exit(if (!attached) dev.off(which = udev))
 
     if (!hgd_attach(
       which = udev,
@@ -99,9 +103,10 @@ hgd <-
       silent = silent,
       title = title
     )) {
-      dev.off(which = udev)
       stop("Failed to start server. (Port might be in use.)")
     }
+    attached <- TRUE
+    invisible()
   }
 
 hgd_attach <- function(which = dev.cur(),
@@ -111,6 +116,8 @@ hgd_attach <- function(which = dev.cur(),
                        token = getOption("httpgd.token", TRUE),
                        silent = getOption("httpgd.silent", FALSE),
                        title = getOption("httpgd.title", "httpgd")) {
+  stop_if_invalid_title(title)
+  stop_if_not_unigd_device(which)
   tok <- if (is.character(token)) {
     token
   } else if (is.numeric(token)) {
@@ -179,6 +186,7 @@ hgd_print_welcome <- function(which) {
 #' dev.off()
 #' }
 hgd_details <- function(which = dev.cur()) {
+  stop_if_not_unigd_device(which)
   httpgd_details_(which)
 }
 
@@ -213,17 +221,67 @@ hgd_title <- function(title, which = dev.cur()) {
   if (missing(title)) {
     return(hgd_details(which)$title)
   }
-  stopifnot(is.character(title), length(title) == 1, !is.na(title))
+  stop_if_invalid_title(title)
+  stop_if_not_unigd_device(which)
   httpgd_title_(which, title)
   invisible(title)
 }
 
+stop_if_invalid_title <- function(title) {
+  if (!is.character(title) || length(title) != 1 || is.na(title)) {
+    stop("`title` must be a single non-NA character string.", call. = FALSE)
+  }
+}
+
+# The C++ side casts device data unchecked, so a non-unigd device crashes R.
+#' @importFrom grDevices dev.list
+stop_if_not_unigd_device <- function(which) {
+  if (!is.numeric(which) || length(which) != 1 || is.na(which)) {
+    stop("`which` must be a single device number.", call. = FALSE)
+  }
+  devs <- dev.list()
+  if (!identical(names(devs)[devs == which], "unigd")) {
+    stop(
+      sprintf(
+        "Device %s is not a httpgd device. ",
+        format(which, scientific = FALSE)
+      ),
+      "(Start one by calling: `hgd()`)",
+      call. = FALSE
+    )
+  }
+}
 
 build_http_query <- function(x) {
   a <- unlist(lapply(x, function(p) {
     utils::URLencode(paste(p), reserved = TRUE)
   }))
   paste(names(a), a, sep = "=", collapse = "&")
+}
+
+# Maps plot index and plot ID endpoints to the /plot route.
+resolve_endpoint <- function(endpoint) {
+  if (inherits(endpoint, "unigd_pid")) {
+    return(list(path = "plot", query = list(id = sprintf("%.0f", endpoint$id))))
+  }
+  if (is.character(endpoint) && length(endpoint) == 1 && !is.na(endpoint)) {
+    return(list(path = endpoint, query = list()))
+  }
+  valid <- is.numeric(endpoint) && length(endpoint) == 1 &&
+    is.finite(endpoint) && endpoint >= 0 &&
+    endpoint <= .Machine$integer.max && endpoint %% 1 == 0
+  if (!valid) {
+    stop(
+      "`endpoint` must be a single string, a single plot ID from ",
+      "unigd::ugd_id() or a single whole plot index >= 0."
+    )
+  }
+  # 1-based like unigd, 0 is the last plot; the server index is 0-based
+  query <- list()
+  if (endpoint > 0) {
+    query$index <- sprintf("%.0f", endpoint - 1)
+  }
+  list(path = "plot", query = query)
 }
 
 #' httpgd URL.
@@ -235,8 +293,11 @@ build_http_query <- function(x) {
 #' `sidebar=0` to turn off WebSocket or plot history sidebar.
 #'
 #' @param endpoint API endpoint. The default, `"live"` is the HTML/JS
-#'   plot viewer. Can be set to a numeric plot index or plot ID
-#'   (see [unigd::ugd_id()]) to obtain the direct URL to the SVG.
+#'   plot viewer. Can be set to a numeric plot index (1-based, `0` is the
+#'   last plot, as in [unigd::ugd_id()]) or a plot ID returned by
+#'   [unigd::ugd_id()] to obtain the direct URL to the rendered plot
+#'   (SVG unless a `renderer` query parameter is given). An index or ID
+#'   that matches no plot gives a URL that returns 404.
 #' @param which Which device (ID).
 #' @param host Replaces hostname.
 #' @param port Replaces port.
@@ -244,6 +305,7 @@ build_http_query <- function(x) {
 #'   resolution in some editors.
 #' @param omit_token Should the security token be omitted from the URL.
 #' @param \\dots Other query parameters that will be appended to the URL.
+#'   These override the `index` or `id` generated from `endpoint`.
 #'
 #' @return URL.
 #'
@@ -255,8 +317,9 @@ build_http_query <- function(x) {
 #'
 #' hgd()
 #' my_url <- hgd_url()
-#' hgd_url(0)
-#' hgd_url(plot_id(), width = 800, height = 600)
+#' hgd_url(0) # last plot
+#' hgd_url(1, renderer = "png") # first plot
+#' hgd_url(unigd::ugd_id(), width = 800, height = 600)
 #'
 #' dev.off()
 #' }
@@ -268,7 +331,8 @@ hgd_url <- function(endpoint = "live",
                     omit_token = FALSE,
                     ...) {
   det <- hgd_details(which)
-  qry <- list(...)
+  ep <- resolve_endpoint(endpoint)
+  qry <- utils::modifyList(ep$query, list(...))
 
   if (!is.na(host)) {
     det$host <- host
@@ -287,7 +351,7 @@ hgd_url <- function(endpoint = "live",
     "http://%s:%s/%s%s",
     det$host,
     det$port,
-    endpoint,
+    ep$path,
     ifelse(length(qry) == 0, "", paste0("?", build_http_query(qry)))
   )
 }
