@@ -16,10 +16,14 @@ function headers(token?: string): HeadersInit {
   return h;
 }
 
-async function fetchJson<T>(url: string, token?: string): Promise<T> {
+async function fetchOk(url: string, token?: string): Promise<Response> {
   const res = await fetch(url, { headers: headers(token) });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-  return res.json();
+  return res;
+}
+
+async function fetchJson<T>(url: string, token?: string): Promise<T> {
+  return (await fetchOk(url, token)).json();
 }
 
 export async function fetchState(
@@ -61,11 +65,11 @@ export async function removePlot(
 ): Promise<void> {
   const url = new URL(`${httpUrl(host)}/remove`);
   url.searchParams.set("id", req.id);
-  await fetch(url.toString(), { headers: headers(token) });
+  await fetchOk(url.toString(), token);
 }
 
 export async function clearPlots(host: string, token?: string): Promise<void> {
-  await fetch(`${httpUrl(host)}/clear`, { headers: headers(token) });
+  await fetchOk(`${httpUrl(host)}/clear`, token);
 }
 
 export function getPlotUrl(

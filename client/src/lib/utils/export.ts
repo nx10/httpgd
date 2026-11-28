@@ -56,6 +56,7 @@ export async function downloadImgSVG(
   filename: string,
 ): Promise<void> {
   const res = await fetch(src);
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
   const blob = await res.blob();
   downloadBlob(blob, filename);
 }
