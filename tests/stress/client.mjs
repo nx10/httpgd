@@ -241,11 +241,14 @@ function exchange(dev, chunks, opts = {}) {
       if (done) return;
       done = true;
       clearTimeout(deadline);
+      clearTimeout(stuck);
       if (abortTimer) clearTimeout(abortTimer);
       sock.destroy();
       resolve({ outcome: o, responses: parser.responses, error: sockErr ?? parser.error, ms: now() - t0, parser });
     };
     const deadline = setTimeout(() => finish('timeout'), BOUND_MS);
+    // run.mjs takes a backtrace of R on the first one
+    const stuck = setTimeout(() => note('stuck_request', `${dev.key} ${String(chunks[0]).split('\r\n')[0]}`), 30000);
     let abortTimer = null;
     sock.setNoDelay(true);
     sock.on('connect', async () => {

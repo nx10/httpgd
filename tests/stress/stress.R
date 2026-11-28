@@ -120,6 +120,13 @@
     flush(stdout())
   }
 
+  # Device lifecycle and phases, for triage.
+  log_event <- function(event, ...) {
+    append_line("events.jsonl", json(list(
+      time = now(), step = step_no, event = event, ...
+    )))
+  }
+
   log_busy <- function(kind, t0, t1) {
     append_line("busy.jsonl", json(list(kind = kind, start = t0, end = t1)))
   }
@@ -210,6 +217,7 @@
     d <- new_model(key, num, det$port, det$token)
     if (phase == "exact") d$expected <- numeric()
     self$devs[[key]] <- d
+    log_event("open", key = key, num = num, port = det$port)
     write_server()
     check_device(d, allowed_new = 0L)
     d
@@ -219,8 +227,10 @@
     d$state <- "closing"
     write_server()
     t0 <- now()
+    log_event("closing", key = d$key, port = d$port)
     dev.off(d$num)
     dt <- now() - t0
+    log_event("closed", key = d$key, seconds = dt)
     if (dt > 15) {
       fail("slow_close", sprintf("dev.off() took %.1f s", dt))
     }
@@ -858,7 +868,13 @@
         fail("step_error", name, ": ", conditionMessage(e))
       }
     )
-    cat(sprintf("@@STEP %d %s %.3f %s\n", step_no, name, now() - t0, phase))
+    dt <- now() - t0
+    if (dt > 5 || interrupted) {
+      log_event("step", action = name, start = t0, seconds = dt,
+        interrupted = interrupted
+      )
+    }
+    cat(sprintf("@@STEP %d %s %.3f %s\n", step_no, name, dt, phase))
     flush(stdout())
     invisible()
   }

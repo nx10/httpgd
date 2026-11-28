@@ -8,6 +8,12 @@
 //   node tests/stress/run.mjs [--duration 300] [--clients 4] [--lanes 8]
 //     [--seed N] [--out DIR] [--r PATH] [--interrupts yes|no]
 //     [--sanitizer asan|tsan|ubsan] [--state-p99 0.5] [--state-max 10]
+//     [--bound 70] [--step-timeout 120] [--ggplot yes|no]
+//
+// --bound: seconds a request may take; --step-timeout: seconds without
+// output from R before it counts as hung (backtrace with gdb, then killed).
+// A request open for 30 s also triggers a backtrace (stuck-backtrace-*.txt).
+// Device events and slow steps are in events.jsonl.
 //
 // R must find httpgd and unigd (set R_LIBS). --r is the R executable
 // (default: R, or Rterm.exe under R_HOME on Windows). --sanitizer preloads
@@ -47,9 +53,11 @@ for (let i = 0; i < argv.length; i++) {
   opt[m[1]] = m[2] ?? argv[++i];
 }
 for (const k of ['duration', 'clients', 'lanes', 'state-p99', 'state-max', 'step-timeout', 'bound']) opt[k] = Number(opt[k]);
-// Instrumented code is several times slower.
-if (opt.sanitizer) {
-  for (const k of ['state-p99', 'state-max']) if (!argv.some((a) => a.startsWith('--' + k))) opt[k] *= 4;
+// Instrumented code is slower (TSan about 10x on large raster renders), so
+// the limits are wider unless given.
+const slowdown = { asan: [4, 1], ubsan: [2, 1], tsan: [10, 3] }[opt.sanitizer] ?? [1, 1];
+for (const [k, f] of [['state-p99', slowdown[0]], ['state-max', slowdown[0]], ['bound', slowdown[1]], ['step-timeout', slowdown[1]]]) {
+  if (!argv.some((a) => a.startsWith('--' + k))) opt[k] *= f;
 }
 const OUT = path.resolve(opt.out || fs.mkdtempSync(path.join(os.tmpdir(), 'httpgd-stress-')));
 fs.mkdirSync(OUT, { recursive: true });
@@ -219,6 +227,23 @@ function checkHang() {
 }
 // setImmediate: R's output that is already waiting is read first.
 const watchdog = setInterval(() => setImmediate(checkHang), 1000);
+
+// A request without an answer for 30 s: what the server threads are doing
+// (first two times).
+let stuckDumps = 0;
+const stuckWatch = setInterval(() => {
+  if (rExit || stuckDumps >= 2) return;
+  for (let i = 1; i <= opt.clients; i++) {
+    const s = safeRead(path.join(OUT, `client-${i}.notes.jsonl`)) ?? '';
+    const n = (s.match(/"stuck_request"/g) ?? []).length;
+    if (n > stuckDumps) {
+      stuckDumps++;
+      log(`request stuck for 30 s (client ${i}); taking a backtrace`);
+      fs.writeFileSync(path.join(OUT, `stuck-backtrace-${stuckDumps}.txt`), backtrace());
+      return;
+    }
+  }
+}, 2000);
 
 function safeRead(f) {
   try {
@@ -486,6 +511,7 @@ function report(s) {
   for (const c of clients) if (!c.exit) c.proc.kill('SIGKILL');
   await Promise.all(clients.map((c) => c.exited));
   clearInterval(watchdog);
+  clearInterval(stuckWatch);
   sessionLog.end();
   const s = analyze();
   report(s);
