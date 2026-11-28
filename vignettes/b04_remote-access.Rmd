@@ -87,7 +87,7 @@ Editors with remote development, such as VS Code with Remote-SSH or Dev Containe
 
 ## Reverse proxies
 
-The viewer finds the server relative to the address it was loaded from, including the path, so it works behind a reverse proxy that serves httpgd under a path prefix. The proxy only has to forward requests to the httpgd port. It may strip the prefix (a request for `https://example.com/httpgd/live` reaches httpgd as `/live`) or keep it (`/httpgd/live`); httpgd needs no setting for either.
+The viewer finds the server relative to the address it was loaded from, including the path, so it works behind a reverse proxy that serves httpgd under a path prefix. The proxy only has to forward requests to the httpgd port. It may strip the prefix (a request for `https://example.com/httpgd/live` reaches httpgd as `/live`) or keep it (`/httpgd/live`); httpgd needs no setting for either. Since httpgd routes a prefixed request by the last segment of its path, path-based proxy rules cannot block individual endpoints (`/clear` is also reachable as `/anything/clear`); access control is the token, which every endpoint except the static viewer files requires.
 
 The WebSocket uses the same prefix (`wss://example.com/httpgd/`). If the proxy forwards WebSocket upgrades, the viewer gets updates over it; otherwise it falls back to polling (see [WebSockets and polling](#websockets-and-polling)).
 
