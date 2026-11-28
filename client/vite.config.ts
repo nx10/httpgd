@@ -33,6 +33,7 @@ export default defineConfig({
         "/info",
         "/remove",
         "/clear",
+        "/fonts.css",
       ].map((route) => [
         route,
         `http://127.0.0.1:${process.env.HTTPGD_PORT ?? 8080}`,

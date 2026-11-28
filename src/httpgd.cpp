@@ -23,7 +23,7 @@
 
 [[cpp11::register]] bool httpgd_(int devnum, std::string host, int port, bool cors,
                                  std::string token, bool silent, std::string wwwpath,
-                                 std::string title)
+                                 std::string title, std::string web_fonts_css)
 {
   // wwwpath must be determined in R, because devtools overrides system.path
   // with a shim which results in an empty string *sometimes*.
@@ -36,9 +36,10 @@
   bool recording = true;
   bool use_token = token.length();
 
-  const httpgd::web::HttpgdServerConfig conf{
-      host, port, wwwpath, cors, use_token, token, recording, silent, httpgd::rng::uuid(),
-      title};
+  const httpgd::web::HttpgdServerConfig conf{host,      port,         wwwpath,
+                                             cors,      use_token,    token,
+                                             recording, silent,       httpgd::rng::uuid(),
+                                             title,     web_fonts_css};
 
   if (httpgd::ugd::api == nullptr)
   {

@@ -4,7 +4,13 @@ import type {
   RendererResponse,
   InfoResponse,
 } from "./types";
-import { fetchState, fetchPlots, fetchRenderers, fetchInfo } from "./api";
+import {
+  fetchState,
+  fetchPlots,
+  fetchRenderers,
+  fetchInfo,
+  fetchWebFonts,
+} from "./api";
 import { WebSocketManager } from "./websocket";
 import { wsUrl } from "./url";
 
@@ -29,6 +35,7 @@ export interface ConnectionCallbacks {
   onDeviceActiveChanged: (active: boolean) => void;
   onRenderersChanged: (renderers: RendererResponse[]) => void;
   onTitleChanged: (title: string) => void;
+  onWebFontsChanged: (css: string) => void;
 }
 
 export class Connection {
@@ -149,6 +156,7 @@ export class Connection {
                 return;
               }
               await this.updateRenderers(gen);
+              await this.updateWebFonts(gen);
               this.plotsPending = true;
             }
             if (this.plotsPending) {
@@ -193,6 +201,17 @@ export class Connection {
     } catch {
       // ignore fetch errors
     }
+  }
+
+  // Before plots, so the first plot is shown in the right mode.
+  private async updateWebFonts(gen: number): Promise<void> {
+    let css = "";
+    try {
+      css = await fetchWebFonts(this.base, this.token);
+    } catch {
+      // no web fonts: plots are shown as images
+    }
+    if (gen === this.generation) this.callbacks.onWebFontsChanged(css);
   }
 
   private async updatePlots(gen: number): Promise<void> {

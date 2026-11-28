@@ -1,14 +1,19 @@
 <script lang="ts">
   import ImageOff from "@lucide/svelte/icons/image-off";
   import { plotsStore } from "$lib/stores/plots.svelte";
+  import { fetchPlotText, R_TIMEOUT } from "$lib/httpgd/api";
+  import { parseSvg } from "$lib/utils/svg";
 
   interface Props {
     imageRef?: HTMLImageElement | null;
+    // SVG of the shown plot, also when it is inlined.
+    src?: string | null;
   }
 
-  let { imageRef = $bindable(null) }: Props = $props();
+  let { imageRef = $bindable(null), src = $bindable(null) }: Props = $props();
 
   let container: HTMLDivElement;
+  let svgHost: HTMLDivElement | undefined = $state();
   let width = $state(0);
   let height = $state(0);
   let loading = $state(false);
@@ -19,6 +24,41 @@
   });
 
   const hasPlot = $derived(plotsStore.currentPlotId !== null);
+
+  $effect(() => {
+    src = plotUrl;
+  });
+
+  // Inlined: page fonts apply, unlike in an image.
+  const inlineUrl = $derived.by(() => {
+    if (!plotsStore.inline || width === 0 || height === 0) return null;
+    return plotsStore.getPlotImageUrl(width, height, "svgp");
+  });
+
+  $effect(() => {
+    const url = inlineUrl;
+    const host = svgHost;
+    if (!url || !host) return;
+    let stale = false;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), R_TIMEOUT);
+    loading = true;
+    fetchPlotText(url, ctrl.signal)
+      // The last plot stays until the new one is parsed.
+      .then((text) => {
+        if (!stale) host.replaceChildren(parseSvg(text));
+      })
+      .catch(() => {})
+      .finally(() => {
+        clearTimeout(timer);
+        if (!stale) loading = false;
+      });
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  });
 
   // Every size change re-renders the plot on the server, so settle first.
   const RESIZE_DEBOUNCE = 200;
@@ -63,7 +103,15 @@
   bind:this={container}
   class="relative flex h-full w-full items-center justify-center overflow-hidden"
 >
-  {#if hasPlot && plotUrl}
+  {#if hasPlot && plotUrl && plotsStore.inline}
+    <div
+      bind:this={svgHost}
+      role="img"
+      aria-label="Plot"
+      class="flex h-full w-full items-center justify-center transition-opacity duration-150 *:max-h-full *:max-w-full"
+      class:opacity-80={loading}
+    ></div>
+  {:else if hasPlot && plotUrl}
     <img
       bind:this={imageRef}
       src={plotUrl}

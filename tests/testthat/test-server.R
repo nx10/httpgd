@@ -118,6 +118,47 @@ test_that("Served SVGs have no web fonts by default", {
   expect_no_match(svg, "@import")
 })
 
+test_that("/fonts.css serves the web fonts of the SVGs, looked up once", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  lookups <- 0
+  local_mocked_bindings(
+    fonts_as_import = function(family, type) {
+      lookups <<- lookups + 1
+      paste0("https://fonts.example.com/", family, ".css")
+    },
+    .package = "unigd"
+  )
+  tok <- "abc123"
+  hgd(token = tok, silent = TRUE, web_fonts = "Roboto")
+  plot.new()
+  res <- fetch_get(hgd_url("fonts.css"))
+  no_token <- fetch_get(hgd_url("fonts.css", omit_token = TRUE))
+  svg <- fetch_get(hgd_url("plot"))
+  dev.off()
+  expect_equal(lookups, 1)
+  expect_equal(httr::status_code(res), 200)
+  expect_match(httr::headers(res)[["content-type"]], "^text/css")
+  css <- httr::content(res, as = "text", encoding = "UTF-8")
+  expect_equal(
+    trimws(css),
+    "@import url(\"https://fonts.example.com/Roboto.css\");"
+  )
+  svg <- httr::content(svg, as = "text", encoding = "UTF-8")
+  expect_true(grepl(css, svg, fixed = TRUE))
+  expect_equal(httr::status_code(no_token), 401)
+})
+
+test_that("/fonts.css is empty without web fonts", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  res <- fetch_get(hgd_url("fonts.css"))
+  dev.off()
+  expect_equal(httr::status_code(res), 200)
+  expect_equal(httr::content(res, as = "text", encoding = "UTF-8"), "")
+})
+
 test_that("Renderer info identical", {
   skip_on_cran()
   skip_if_no_server_deps()

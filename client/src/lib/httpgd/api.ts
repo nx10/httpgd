@@ -85,6 +85,24 @@ export async function fetchInfo(
   return info;
 }
 
+// CSS of the device's web fonts, "" without.
+export async function fetchWebFonts(
+  base: string,
+  token?: string,
+): Promise<string> {
+  return (await fetchOk(apiUrl(base, "fonts.css"), token)).text();
+}
+
+// A plot as text, e.g. a portable SVG to inline.
+export async function fetchPlotText(
+  url: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+  return res.text();
+}
+
 export async function removePlot(
   base: string,
   req: RemoveRequest,

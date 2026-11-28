@@ -16,13 +16,20 @@
   import { plotsStore } from "$lib/stores/plots.svelte";
   import { uiStore } from "$lib/stores/ui.svelte";
   import { shortcuts } from "$lib/actions/shortcuts";
-  import { downloadImgSVG, downloadImgPNG, copyPNG } from "$lib/utils/export";
+  import {
+    downloadImgSVG,
+    downloadImgPNG,
+    copyPNG,
+    loadImage,
+  } from "$lib/utils/export";
+  import { setWebFonts } from "$lib/utils/svg";
   import { toggleMode } from "mode-watcher";
 
   // Short inactive spells (ggsave(), png() + dev.off()) should not flicker.
   const INACTIVE_DELAY = 1000;
 
   let plotImage: HTMLImageElement | null = $state(null);
+  let plotSrc: string | null = $state(null);
   let connection: Connection;
   let deviceInactiveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -81,6 +88,10 @@
         onTitleChanged(title) {
           plotsStore.title = title;
         },
+        onWebFontsChanged(css) {
+          setWebFonts(css);
+          plotsStore.inline = css.trim() !== "";
+        },
       },
     );
 
@@ -97,27 +108,36 @@
     await connection.reconnect();
   }
 
+  // An inlined plot has no image: PNGs are drawn from the SVG as an image,
+  // which has no fonts from URLs.
+  async function shownImage(): Promise<HTMLImageElement | null> {
+    if (plotImage) return plotImage;
+    return plotSrc ? loadImage(plotSrc) : null;
+  }
+
   async function handleDownloadSVG() {
-    if (!plotImage?.src) return;
+    if (!plotSrc) return;
     try {
-      await downloadImgSVG(plotImage.src, "plot.svg");
+      await downloadImgSVG(plotSrc, "plot.svg");
     } catch {
       uiStore.showToast("Failed to download SVG", "error");
     }
   }
 
   async function handleDownloadPNG() {
-    if (!plotImage) return;
     try {
-      await downloadImgPNG(plotImage, "plot.png");
+      const image = await shownImage();
+      if (!image) return;
+      await downloadImgPNG(image, "plot.png");
     } catch {
       uiStore.showToast("Failed to download PNG", "error");
     }
   }
 
   async function handleCopyPNG() {
-    if (!plotImage) return;
-    const result = await copyPNG(plotImage);
+    const image = await shownImage().catch(() => null);
+    if (!image) return;
+    const result = await copyPNG(image);
     if (result === "copied") {
       uiStore.showToast("PNG copied to clipboard");
     } else if (result === "downloaded") {
@@ -185,7 +205,7 @@
         onremove={handleRemove}
         onclear={handleClear}
       />
-      <PlotDisplay bind:imageRef={plotImage} />
+      <PlotDisplay bind:imageRef={plotImage} bind:src={plotSrc} />
       {#if connectionStore.showInactive && !uiStore.sidebarVisible}
         <!-- The sidebar banner is hidden with the sidebar. -->
         <div

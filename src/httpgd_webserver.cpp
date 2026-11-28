@@ -151,8 +151,8 @@ bool is_static_file_name(const std::string& name)
 
 bool is_route_name(const std::string& name)
 {
-  static const char* const routes[] = {"live",      "state", "plots",  "plot",
-                                       "renderers", "info",  "remove", "clear"};
+  static const char* const routes[] = {"live", "state",  "plots", "plot",     "renderers",
+                                       "info", "remove", "clear", "fonts.css"};
   for (const char* r : routes)
   {
     if (name == r)
@@ -644,6 +644,16 @@ void WebServer::setup()
             return crow::json::wvalue({{"id", m_conf.id},
                                        {"version", "httpgd " HTTPGD_VERSION},
                                        {"unigd", m_api ? m_api->info() : ""}});
+          });
+
+  // Web fonts for pages that inline portable SVGs (empty without web fonts)
+  CROW_ROUTE(m_app, "/fonts.css")
+      .CROW_MIDDLEWARES(m_app, TokenGuard)(
+          [&]()
+          {
+            crow::response res(m_conf.web_fonts_css);
+            res.set_header("Content-Type", "text/css; charset=utf-8");
+            return res;
           });
 
   CROW_ROUTE(m_app, "/remove")

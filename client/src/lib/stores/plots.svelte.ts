@@ -14,6 +14,9 @@ class PlotsStore {
   // Plot ids and upids restart with every device, so plot URLs include the
   // server instance id to stay unique across restarts on the same port.
   serverId = $state("");
+  // With web fonts the plot is inlined as portable SVG, as images load no
+  // fonts from URLs.
+  inline = $state(false);
   // upid each plot had when it was last the newest plot.
   private thumbUpids = $state.raw<Record<PlotId, string>>({});
 
@@ -88,13 +91,13 @@ class PlotsStore {
   getPlotImageUrl(
     width: number,
     height: number,
-    plotId?: PlotId | null,
+    renderer?: string,
   ): string | null {
-    const id = plotId ?? this.currentPlotId;
+    const id = this.currentPlotId;
     if (!id) return null;
     return getPlotUrl(
       this.base,
-      { id, width, height, zoom: this.zoom },
+      { id, width, height, zoom: this.zoom, renderer },
       this.token,
       this.cacheKey(),
     );
