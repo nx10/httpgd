@@ -5,10 +5,11 @@ updates:
     schedule:
       interval: "monthly"
     ignore:
-      # typescript-eslint and svelte-check need the TypeScript 6 JS API;
-      # TypeScript 7 is installed as @typescript/native.
+      # typescript-eslint requires typescript <6.1.0. svelte-check --tsgo
+      # runs TypeScript 7 from @typescript/native, an npm alias that
+      # Dependabot does not update; bump that one by hand.
       - dependency-name: "typescript"
-        versions: [">=7"]
+        versions: [">=6.1"]
     groups:
       # Majors are left ungrouped so each gets its own PR.
       dev-minor-patch:
