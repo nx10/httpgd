@@ -1,0 +1,1 @@
+exclusions: list("R/cpp11.R")

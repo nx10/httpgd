@@ -1,3 +1,10 @@
+# httpgd (development version)
+
+- `hgd_url()` with a numeric plot index or a plot ID from `unigd::ugd_id()` now links to the rendered plot instead of a missing page (#252).
+- `/plot` and `/remove` return 404 when the requested `index` or `id` matches no plot. Before, `/plot` served the last plot and `/remove?id=` with an unknown id removed the last plot.
+- `hgd_url()` errors on endpoints that are not a single string, plot ID or plot index. Query parameters in `...` override the generated `index` or `id`.
+- Server tests are skipped on CRAN.
+
 # httpgd 2.1.4
 
 - Address CRAN review feedback (documentation, code style).

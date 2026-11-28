@@ -1,4 +1,5 @@
 test_that("User defined token", {
+  skip_on_cran()
   testtok <- "123abc"
   hgd(token = testtok, silent = TRUE)
   hs <- hgd_details()

@@ -25,3 +25,4 @@
 ^\.claude$
 ^CLAUDE\.md$
 VENDOR\.md$
+^\.lintr$
