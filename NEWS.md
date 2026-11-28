@@ -10,6 +10,7 @@
 - `/plot` and `/remove` return 404 when the requested `index` or `id` matches no plot. Before, `/plot` served the last plot and `/remove?id=` with an unknown id removed the last plot.
 - `hgd_url()` errors on endpoints that are not a single string, plot ID or plot index. Query parameters in `...` override the generated `index` or `id`.
 - Server tests are skipped on CRAN.
+- Keyboard shortcuts no longer capture Ctrl or Cmd combinations (Cmd+D, Ctrl+C, Ctrl+S, browser zoom), and Alt+D (clear all plots) works on macOS.
 
 # httpgd 2.1.4
 
