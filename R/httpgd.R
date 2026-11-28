@@ -90,6 +90,9 @@ hgd <-
       user_fonts,
       reset_par
     )
+    # Close the device if attaching fails or errors.
+    attached <- FALSE
+    on.exit(if (!attached) dev.off(which = udev))
 
     if (!hgd_attach(
       which = udev,
@@ -100,9 +103,10 @@ hgd <-
       silent = silent,
       title = title
     )) {
-      dev.off(which = udev)
       stop("Failed to start server. (Port might be in use.)")
     }
+    attached <- TRUE
+    invisible()
   }
 
 hgd_attach <- function(which = dev.cur(),

@@ -14,6 +14,14 @@ test_that("Invalid title from option errors before opening a device", {
   expect_identical(dev.list(), before)
 })
 
+test_that("Errors while attaching close the device", {
+  before <- dev.list()
+  expect_error(hgd(port = "abc", silent = TRUE))
+  expect_identical(dev.list(), before)
+  expect_error(hgd(host = NA, silent = TRUE))
+  expect_identical(dev.list(), before)
+})
+
 test_that("hgd_title() gets, sets and validates", {
   hgd(token = FALSE, silent = TRUE, title = "first")
   on.exit(dev.off())
