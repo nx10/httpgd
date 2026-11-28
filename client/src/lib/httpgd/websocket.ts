@@ -16,6 +16,7 @@ export class WebSocketManager {
   private closed = false;
   // Consecutive attempts that failed or closed since the last open.
   failures = 0;
+  open = false;
 
   constructor(
     url: () => string,
@@ -42,6 +43,7 @@ export class WebSocketManager {
 
     ws.onopen = () => {
       this.failures = 0;
+      this.open = true;
       this.onStatus(true);
     };
 
@@ -56,6 +58,7 @@ export class WebSocketManager {
 
     ws.onclose = () => {
       this.ws = null;
+      this.open = false;
       this.fail();
     };
 
@@ -66,6 +69,7 @@ export class WebSocketManager {
 
   disconnect(): void {
     this.closed = true;
+    this.open = false;
     this.clearReconnect();
     if (this.ws) {
       this.ws.onopen = null;
