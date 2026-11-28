@@ -18,6 +18,7 @@
 - Keyboard shortcuts no longer capture Ctrl or Cmd combinations (Cmd+D, Ctrl+C, Ctrl+S, browser zoom), and Alt+D (clear all plots) works on macOS.
 - Removing or clearing plots and downloading the SVG show an error message when the server request fails, instead of silently doing nothing or saving an error page.
 - Resizing the viewer waits for the size to settle (200 ms) before requesting a new render, instead of rendering on every resize step.
+- `hgd_watch()` no longer clears the plots on every interval while a watched file is missing.
 - The viewer accepts `websockets=0` (as documented) as well as `ws=0`, and `history=0` as well as `sidebar=0`; the documentation now names `ws=0`.
 
 # httpgd 2.1.4

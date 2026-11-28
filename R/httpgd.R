@@ -485,8 +485,12 @@ files_snapshot <- function(files) {
   data.frame(file = files, mtime = file.info(files)[, "mtime"])
 }
 
+# A missing file has NA mtime: only appearing or disappearing is a change.
 files_changed <- function(snap1, snap2) {
-  snap1$file[snap1$mtime != snap2$mtime]
+  a <- snap1$mtime
+  b <- snap2$mtime
+  changed <- ifelse(is.na(a) | is.na(b), is.na(a) != is.na(b), a != b)
+  snap1$file[changed]
 }
 
 #' Watch for changes in code files and refresh plots automatically.
