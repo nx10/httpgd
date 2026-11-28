@@ -80,6 +80,7 @@ hgd <-
            user_fonts = getOption("httpgd.user_fonts", list()),
            reset_par = getOption("httpgd.reset_par", FALSE),
            title = getOption("httpgd.title", "httpgd")) {
+    stop_if_invalid_title(title)
     udev <- ugd(
       width / zoom,
       height / zoom,
@@ -111,6 +112,7 @@ hgd_attach <- function(which = dev.cur(),
                        token = getOption("httpgd.token", TRUE),
                        silent = getOption("httpgd.silent", FALSE),
                        title = getOption("httpgd.title", "httpgd")) {
+  stop_if_invalid_title(title)
   tok <- if (is.character(token)) {
     token
   } else if (is.numeric(token)) {
@@ -213,11 +215,16 @@ hgd_title <- function(title, which = dev.cur()) {
   if (missing(title)) {
     return(hgd_details(which)$title)
   }
-  stopifnot(is.character(title), length(title) == 1, !is.na(title))
+  stop_if_invalid_title(title)
   httpgd_title_(which, title)
   invisible(title)
 }
 
+stop_if_invalid_title <- function(title) {
+  if (!is.character(title) || length(title) != 1 || is.na(title)) {
+    stop("`title` must be a single non-NA character string.", call. = FALSE)
+  }
+}
 
 build_http_query <- function(x) {
   a <- unlist(lapply(x, function(p) {
