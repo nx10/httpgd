@@ -115,11 +115,14 @@ namespace crow
             {
                 parser_.done();
                 need_to_call_after_handlers_ = true;
-                // httpgd patch: the headers are not parsed yet, so the flags
-                // still hold the previous request's values. The rest of the
-                // request is not read: close after the response.
+                // httpgd patch: parsing stops here, so the rest of the
+                // request stays unread. Close after the response like a
+                // deferred one (complete_request(), drain_and_close()), so it
+                // is not lost to a reset. The keep-alive flags still hold the
+                // previous request's values: no Keep-Alive header.
                 add_keep_alive_ = false;
-                close_connection_ = true;
+                res.set_header("connection", "close");
+                deferred_ = true;
                 complete_request();
             }
         }
@@ -249,6 +252,16 @@ namespace crow
             {
                 deferred_ = false;
                 close_connection_ = false;
+                draining_ = true;
+                // Released once the write has finished.
+                deferred_token_ = std::move(res.deferred_token);
+                if (res.is_static_type())
+                {
+                    // httpgd never defers static files.
+                    CROW_LOG_ERROR << this << " deferred static file responses are not supported";
+                    res.clear();
+                    res.code = 500;
+                }
             }
             CROW_LOG_INFO << "Response: " << this << ' ' << req_.raw_url << ' ' << res.code << ' ' << (close_connection_ || deferred);
             res.is_alive_helper_ = nullptr;
@@ -315,18 +328,8 @@ namespace crow
         /// thread, and then closed by drain_and_close().
         void write_deferred()
         {
-            // Released when the connection is done with the response.
-            deferred_token_ = std::move(res.deferred_token);
             if (!adaptor_.is_open())
             {
-                deferred_token_.reset();
-                return;
-            }
-            if (res.is_static_type())
-            {
-                // httpgd never defers static files.
-                CROW_LOG_ERROR << this << " deferred static file responses are not supported";
-                adaptor_.close();
                 deferred_token_.reset();
                 return;
             }
@@ -344,12 +347,16 @@ namespace crow
                   self->res_body_copy_.clear();
                   self->buffers_.clear();
                   self->parser_.clear();
+                  // The response is written (or failed): drain is best effort.
+                  self->deferred_token_.reset();
                   if (ec)
                   {
-                      CROW_LOG_ERROR << self << " deferred response write failed: " << ec.message();
+                      if (ec != asio::error::operation_aborted)
+                      {
+                          CROW_LOG_ERROR << self << " deferred response write failed: " << ec.message();
+                      }
                       self->cancel_deadline_timer();
                       self->adaptor_.close();
-                      self->deferred_token_.reset();
                       return;
                   }
                   self->drain_and_close();
@@ -357,7 +364,7 @@ namespace crow
         }
 
         /// httpgd patch: timeout of a deferred response's write, in ticks of
-        /// the task timer (seconds).
+        /// the task timer (seconds). A hard cap on the whole transfer.
         void start_write_deadline()
         {
             cancel_deadline_timer();
@@ -382,7 +389,6 @@ namespace crow
         {
             if (!adaptor_.is_open())
             {
-                deferred_token_.reset();
                 return;
             }
             adaptor_.shutdown_write();
@@ -400,7 +406,6 @@ namespace crow
                   {
                       self->cancel_deadline_timer();
                       self->adaptor_.close();
-                      self->deferred_token_.reset();
                       return;
                   }
                   self->drain_input();
@@ -619,7 +624,12 @@ namespace crow
                       }
                   }
 
-                  if (error_while_reading)
+                  if (error_while_reading && self->draining_)
+                  {
+                      // httpgd patch: a response closes through
+                      // drain_and_close(), which owns the socket now.
+                  }
+                  else if (error_while_reading)
                   {
                       self->cancel_deadline_timer();
                       self->parser_.done();
@@ -750,6 +760,7 @@ namespace crow
         bool need_to_call_after_handlers_{};
         bool deferred_{}; // httpgd patch, see response_pending()
         std::shared_ptr<void> deferred_token_; // httpgd patch, see write_deferred()
+        bool draining_{}; // httpgd patch, see drain_and_close()
         bool need_to_start_read_after_complete_{};
         bool add_keep_alive_{};
 

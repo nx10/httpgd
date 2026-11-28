@@ -80,14 +80,20 @@
       `deferred_token`** - a deferred response is written asynchronously,
       with a 60 s write timeout instead of the idle deadline (a client that
       does not read can not block the IO thread, a slow one still gets a
-      large plot). The response's `deferred_token` is released once the
-      connection is done with it, so httpgd can wait for that. Then the connection sends FIN and reads and drops the remaining
+      large plot; 60 s is a hard cap on the whole transfer). The response's
+      `deferred_token` is released once the write has finished or failed, so
+      httpgd can wait for that; the drain after it is best effort. Deferred
+      static file responses are answered with 500 (httpgd never defers
+      them). Then the connection sends FIN and reads and drops the remaining
       input until the client closes or the deadline passes, instead of closing
       with unread input (which resets the connection and can lose the
       response).
-    - **http_connection.h `handle_url()`** - a request without a route closes
-      the connection after the 404 (its headers are not parsed yet, so the
-      keep-alive flags were those of the previous request).
+    - **http_connection.h `handle_url()`, `do_read()`** - a request without
+      a route (parsing stops at its URL) is answered like a deferred
+      response: `Connection: close`, no Keep-Alive header (the flags were
+      those of the previous request), then `drain_and_close()`, so the 404 is
+      not lost to a reset. The read error that follows leaves the socket to
+      `drain_and_close()`.
     - **http_connection.h `handle()`** - removed the `Connection: Keep-Alive`
       header that upstream set on `res` after the handler returned. For a
       synchronous response it came after the response was written

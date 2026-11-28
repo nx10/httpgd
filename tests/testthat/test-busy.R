@@ -144,7 +144,7 @@ test_that("a pipelined request after one that waits for R is not mixed up", {
   lines <- tryCatch(
     readLines(con, warn = FALSE),
     error = function(e) {
-      fail(paste("reading the response:", conditionMessage(e)))
+      stop("reading the response: ", conditionMessage(e))
     }
   )
   seconds <- as.numeric(Sys.time() - t0, units = "secs")
@@ -176,4 +176,23 @@ test_that("a response does not leak a Connection header into the next one", {
   expect_match(second$status, "401", fixed = TRUE)
   conn <- grepl("^connection:", second$headers, ignore.case = TRUE)
   expect_equal(sum(conn), 1)
+})
+
+test_that("a request without a route gets its response and a clean close", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  on.exit(dev.off())
+  con <- raw_connect(hgd_details()$port, timeout = 10)
+  on.exit(close(con), add = TRUE, after = FALSE)
+  # Parsing stops at the URL, so the long header stays unread.
+  pad <- paste0("X-Pad: ", strrep("y", 20000))
+  writeBin(charToRaw(raw_request("/state", c("Host: x", pad), "DELETE")), con)
+  lines <- tryCatch(
+    readLines(con, warn = FALSE),
+    error = function(e) stop("reading the response: ", conditionMessage(e))
+  )
+  expect_match(lines[1], "405", fixed = TRUE)
+  expect_true(any(grepl("^connection: close", lines, ignore.case = TRUE)))
+  expect_false(any(grepl("keep-alive", lines, ignore.case = TRUE)))
 })

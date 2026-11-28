@@ -329,7 +329,7 @@ namespace crow
 
     public:
         /// httpgd patch: for a deferred response, released once the
-        /// connection is done with it (written and closed, or failed).
+        /// connection has written it (or failed to).
         std::shared_ptr<void> deferred_token;
 
     private:

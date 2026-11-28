@@ -968,7 +968,7 @@ void WebServer::complete_pending(const std::shared_ptr<PendingResponse>& t_pendi
   t_pending->done = true;
   auto& res = *t_pending->res;
 
-  // Counted until the connection has written the response and closed.
+  // Counted until the connection has written the response.
   struct writing_token
   {
     explicit writing_token(std::shared_ptr<Writing> t_writing)
@@ -992,7 +992,12 @@ void WebServer::complete_pending(const std::shared_ptr<PendingResponse>& t_pendi
     std::shared_ptr<Writing> writing;
   };
 
-  res.deferred_token = std::make_shared<writing_token>(m_writing);
+  // end() hands the token to the connection; a response that is complete
+  // already (not expected here) would never release it.
+  if (!res.is_completed())
+  {
+    res.deferred_token = std::make_shared<writing_token>(m_writing);
+  }
   res.code = t_result.code;
   res.body = std::move(t_result.body);
   for (const auto& header : t_result.headers)
