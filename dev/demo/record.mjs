@@ -179,7 +179,7 @@ function director(page, r) {
 
     pageLabel: () =>
       viewer
-        .getByRole('button', { name: /^\d+\/\d+$/ })
+        .getByRole('button', { name: /^Newest plot \(\d+\/\d+\)$/ })
         .textContent({ timeout: 1000 })
         .then((s) => s.trim()),
 
@@ -250,8 +250,8 @@ function director(page, r) {
     // slides back in on movement. The pointer wakes it in the plot area
     // before aiming at a button, as a person would.
     async toolbar() {
-      const bar = viewer.locator('button[aria-haspopup="menu"]').locator('..');
-      const plot = await box(viewer.locator('img[alt="Plot"]').locator('..'));
+      const bar = viewer.getByRole('button', { name: 'More actions' }).locator('..');
+      const plot = await box(viewer.getByRole('img', { name: 'Plot', exact: true }).locator('..'));
       await d.move({ x: plot.x + plot.width - 70, y: plot.y + 90 });
       await until('toolbar shown', async () => {
         const faded = await bar.evaluate((el) => el.classList.contains('toolbar-faded'));
