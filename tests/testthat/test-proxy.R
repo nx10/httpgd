@@ -24,6 +24,10 @@ test_that("API routes work under a path prefix", {
     "state",
     host = sprintf("http://127.0.0.1:%d/absproxy/%d", port, port)
   ))
+  one <- fetch_get(hgd_url(
+    "live",
+    host = sprintf("http://127.0.0.1:%d/httpgd", port)
+  ))
   dev.off()
   expect_equal(unname(status), rep(200, length(eps)))
   expect_equal(httr::status_code(no_token), 401)
@@ -36,6 +40,7 @@ test_that("API routes work under a path prefix", {
     httr::content(svg, as = "text")
   )
   expect_equal(httr::status_code(abs), 200)
+  expect_equal(httr::status_code(one), 200)
 })
 
 test_that("Remove and clear work under a path prefix", {
@@ -78,7 +83,8 @@ test_that("Unknown paths under a prefix are 404", {
   port <- hgd_details()$port
   paths <- c(
     "/x/y/nope", "/x/y/plotsx", "/x/y", "/x/live/extra", "/x/y/.hidden",
-    "/x/y/a%20b", "/x/y/"
+    "/x/y/a%20b", "/x/y/", "/live/", "/plots/x", "/x/live/plots",
+    "/bundle.js/plots", "/a/index.html/state"
   )
   status <- vapply(
     paths,
@@ -129,9 +135,14 @@ test_that("WebSocket under a path prefix requires the token", {
     headers = paste0("X-HTTPGD-TOKEN: ", tok),
     path = "/x/y/"
   )
+  one_segment <- ws_open(port, paste0("?token=", tok), path = "/httpgd/")
+  route_prefix <- ws_open(port, paste0("?token=", tok), path = "/live/")
   plot(1:10)
   first <- ws_read_text(query_token)
   dev.off()
+  expect_false(is.null(one_segment))
+  expect_null(route_prefix)
+  close(one_segment)
   expect_null(no_token)
   expect_null(wrong_token)
   expect_false(is.null(query_token))
@@ -139,4 +150,29 @@ test_that("WebSocket under a path prefix requires the token", {
   expect_true(grepl("\"upid\"", first, fixed = TRUE))
   close(query_token)
   close(header_token)
+})
+
+test_that("A request line split across reads is routed as a whole", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = "abc123", silent = TRUE)
+  port <- hgd_details()$port
+  # Splits inside a %XX escape and right before the query.
+  chunks <- c(
+    "GET /x/a%7", "3/sta", "te", "?token=abc123",
+    sprintf(
+      " HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n", port
+    )
+  )
+  con <- raw_connect(port)
+  for (chunk in chunks) {
+    writeBin(charToRaw(chunk), con)
+    flush(con)
+    Sys.sleep(0.1)
+  }
+  lines <- readLines(con, warn = FALSE)
+  close(con)
+  dev.off()
+  expect_match(lines[1], "^HTTP/1\\.1 200")
+  expect_true(any(grepl("\"upid\"", lines, fixed = TRUE)))
 })

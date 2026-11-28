@@ -129,7 +129,7 @@ test_that("No CORS headers unless cors = TRUE", {
   expect_equal(httr::headers(res_on)[["access-control-allow-origin"]], "*")
   expect_equal(
     httr::headers(res_on)[["access-control-allow-headers"]],
-    "X-HTTPGD-TOKEN"
+    "X-HTTPGD-TOKEN, *"
   )
 })
 
@@ -150,7 +150,7 @@ test_that("CORS preflight allows the token header", {
     lines <- sub("\r$", "", r$lines)
     expect_true(r$status %in% c(200L, 204L))
     expect_true("Access-Control-Allow-Origin: *" %in% lines)
-    expect_true("Access-Control-Allow-Headers: X-HTTPGD-TOKEN" %in% lines)
+    expect_true("Access-Control-Allow-Headers: X-HTTPGD-TOKEN, *" %in% lines)
   }
 })
 

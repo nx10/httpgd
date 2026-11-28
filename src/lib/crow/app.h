@@ -235,7 +235,7 @@ namespace crow
             return router_.handle_initial(req, res);
         }
 
-        /// rief Set a function that rewrites `req.url` before routing (httpgd patch)
+        /// \brief Set a function that rewrites `req.url` before routing (httpgd patch)
         ///
         /// Set it before run(). The rewritten url is used for routing, WebSocket
         /// upgrades and middleware; `req.raw_url` keeps the original.
