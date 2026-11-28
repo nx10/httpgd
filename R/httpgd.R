@@ -187,19 +187,24 @@ resolve_endpoint <- function(endpoint) {
   if (inherits(endpoint, "unigd_pid")) {
     return(list(path = "plot", query = list(id = sprintf("%.0f", endpoint$id))))
   }
-  if (is.numeric(endpoint)) {
-    valid <- length(endpoint) == 1 && !is.na(endpoint) && endpoint >= 0
-    if (!valid || endpoint %% 1 != 0) {
-      stop("A numeric `endpoint` must be a single non-negative whole number.")
-    }
-    # 1-based like unigd, 0 is the last plot; the server index is 0-based
-    query <- list()
-    if (endpoint > 0) {
-      query$index <- sprintf("%.0f", endpoint - 1)
-    }
-    return(list(path = "plot", query = query))
+  if (is.character(endpoint) && length(endpoint) == 1 && !is.na(endpoint)) {
+    return(list(path = endpoint, query = list()))
   }
-  list(path = endpoint, query = list())
+  valid <- is.numeric(endpoint) && length(endpoint) == 1 &&
+    is.finite(endpoint) && endpoint >= 0 &&
+    endpoint <= .Machine$integer.max && endpoint %% 1 == 0
+  if (!valid) {
+    stop(
+      "`endpoint` must be a single string, a single plot ID from ",
+      "unigd::ugd_id() or a single whole plot index >= 0."
+    )
+  }
+  # 1-based like unigd, 0 is the last plot; the server index is 0-based
+  query <- list()
+  if (endpoint > 0) {
+    query$index <- sprintf("%.0f", endpoint - 1)
+  }
+  list(path = "plot", query = query)
 }
 
 #' httpgd URL.
@@ -214,7 +219,8 @@ resolve_endpoint <- function(endpoint) {
 #'   plot viewer. Can be set to a numeric plot index (1-based, `0` is the
 #'   last plot, as in [unigd::ugd_id()]) or a plot ID returned by
 #'   [unigd::ugd_id()] to obtain the direct URL to the rendered plot
-#'   (SVG unless a `renderer` query parameter is given).
+#'   (SVG unless a `renderer` query parameter is given). An index or ID
+#'   that matches no plot gives a URL that returns 404.
 #' @param which Which device (ID).
 #' @param host Replaces hostname.
 #' @param port Replaces port.
@@ -222,6 +228,7 @@ resolve_endpoint <- function(endpoint) {
 #'   resolution in some editors.
 #' @param omit_token Should the security token be omitted from the URL.
 #' @param \\dots Other query parameters that will be appended to the URL.
+#'   These override the `index` or `id` generated from `endpoint`.
 #'
 #' @return URL.
 #'
@@ -248,7 +255,7 @@ hgd_url <- function(endpoint = "live",
                     ...) {
   det <- hgd_details(which)
   ep <- resolve_endpoint(endpoint)
-  qry <- c(ep$query, list(...))
+  qry <- utils::modifyList(ep$query, list(...))
 
   if (!is.na(host)) {
     det$host <- host
