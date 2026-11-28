@@ -115,6 +115,14 @@ namespace crow
             {
                 parser_.done();
                 need_to_call_after_handlers_ = true;
+                // httpgd patch: parsing stops here, so the rest of the
+                // request stays unread. Close after the response like a
+                // deferred one (complete_request(), drain_and_close()), so it
+                // is not lost to a reset. The keep-alive flags still hold the
+                // previous request's values: no Keep-Alive header.
+                add_keep_alive_ = false;
+                res.set_header("connection", "close");
+                deferred_ = true;
                 complete_request();
             }
         }
@@ -199,8 +207,20 @@ namespace crow
                     };
                     need_to_call_after_handlers_ = true;
                     handler_->handle(req_, res, routing_handle_result_);
-                    if (add_keep_alive_)
-                        res.set_header("connection", "Keep-Alive");
+                    // httpgd patch: the handler returned without completing
+                    // the response, which is completed later (deferred), see
+                    // response_pending(). A completed response has run
+                    // complete_request(), which resets the flag.
+                    deferred_ = need_to_call_after_handlers_;
+                    // Upstream set a Keep-Alive header here, after the
+                    // response was written (prepare_buffers() emits it), so
+                    // it leaked into the next response on the connection.
+                    if (deferred_)
+                    {
+                        close_connection_ = true;
+                        add_keep_alive_ = false;
+                        res.set_header("connection", "close");
+                    }
                 }
                 else
                 {
@@ -213,10 +233,37 @@ namespace crow
             }
         }
 
+        /// httpgd patch: the handler returned without completing the response.
+        /// The parser stops after this request (pipelined requests would
+        /// overwrite req_ and res) and the connection closes after the
+        /// response, which also covers the streamed write, which never
+        /// restarts reading.
+        bool response_pending() const
+        {
+            return deferred_;
+        }
+
         /// Call the after handle middleware and send the write the response to the connection.
         void complete_request()
         {
-            CROW_LOG_INFO << "Response: " << this << ' ' << req_.raw_url << ' ' << res.code << ' ' << close_connection_;
+            // httpgd patch: see response_pending(). Closed by drain_and_close().
+            const bool deferred = deferred_;
+            if (deferred)
+            {
+                deferred_ = false;
+                close_connection_ = false;
+                draining_ = true;
+                // Released once the write has finished.
+                deferred_token_ = std::move(res.deferred_token);
+                if (res.is_static_type())
+                {
+                    // httpgd never defers static files.
+                    CROW_LOG_ERROR << this << " deferred static file responses are not supported";
+                    res.clear();
+                    res.code = 500;
+                }
+            }
+            CROW_LOG_INFO << "Response: " << this << ' ' << req_.raw_url << ' ' << res.code << ' ' << (close_connection_ || deferred);
             res.is_alive_helper_ = nullptr;
 
             if (need_to_call_after_handlers_)
@@ -261,6 +308,11 @@ namespace crow
 
             prepare_buffers();
 
+            if (deferred)
+            {
+                write_deferred();
+                return;
+            }
             if (res.is_static_type())
             {
                 do_write_static();
@@ -269,6 +321,95 @@ namespace crow
             {
                 do_write_general();
             }
+        }
+
+        /// httpgd patch: a deferred response is written asynchronously under
+        /// the deadline, so a client that does not read can not block the IO
+        /// thread, and then closed by drain_and_close().
+        void write_deferred()
+        {
+            if (!adaptor_.is_open())
+            {
+                deferred_token_.reset();
+                return;
+            }
+            res_body_copy_.swap(res.body);
+            buffers_.emplace_back(res_body_copy_.data(), res_body_copy_.size());
+            // The idle deadline would cut off a large plot to a slow client;
+            // a write timeout still frees the connection from one that does
+            // not read.
+            start_write_deadline();
+            auto self = this->shared_from_this();
+            asio::async_write(
+              adaptor_.socket(), buffers_,
+              [self](const error_code& ec, std::size_t /*bytes_transferred*/) {
+                  self->res.clear();
+                  self->res_body_copy_.clear();
+                  self->buffers_.clear();
+                  self->parser_.clear();
+                  // The response is written (or failed): drain is best effort.
+                  self->deferred_token_.reset();
+                  if (ec)
+                  {
+                      if (ec != asio::error::operation_aborted)
+                      {
+                          CROW_LOG_ERROR << self << " deferred response write failed: " << ec.message();
+                      }
+                      self->cancel_deadline_timer();
+                      self->adaptor_.close();
+                      return;
+                  }
+                  self->drain_and_close();
+              });
+        }
+
+        /// httpgd patch: timeout of a deferred response's write, in ticks of
+        /// the task timer (seconds). A hard cap on the whole transfer.
+        void start_write_deadline()
+        {
+            cancel_deadline_timer();
+            auto self = this->shared_from_this();
+            task_id_ = task_timer_.schedule(
+              [self] {
+                  if (!self->adaptor_.is_open())
+                  {
+                      return;
+                  }
+                  self->adaptor_.shutdown_readwrite();
+                  self->adaptor_.close();
+              },
+              60);
+        }
+
+        /// httpgd patch: after a deferred response, send FIN, then read and
+        /// drop what the client still sends (e.g. pipelined requests) until it
+        /// closes or the deadline passes. Closing with unread input would reset
+        /// the connection, and the client could lose the response.
+        void drain_and_close()
+        {
+            if (!adaptor_.is_open())
+            {
+                return;
+            }
+            adaptor_.shutdown_write();
+            start_deadline();
+            drain_input();
+        }
+
+        void drain_input()
+        {
+            auto self = this->shared_from_this();
+            adaptor_.socket().async_read_some(
+              asio::buffer(buffer_),
+              [self](const error_code& ec, std::size_t /*bytes_transferred*/) {
+                  if (ec)
+                  {
+                      self->cancel_deadline_timer();
+                      self->adaptor_.close();
+                      return;
+                  }
+                  self->drain_input();
+              });
         }
 
     private:
@@ -483,7 +624,12 @@ namespace crow
                       }
                   }
 
-                  if (error_while_reading)
+                  if (error_while_reading && self->draining_)
+                  {
+                      // httpgd patch: a response closes through
+                      // drain_and_close(), which owns the socket now.
+                  }
+                  else if (error_while_reading)
                   {
                       self->cancel_deadline_timer();
                       self->parser_.done();
@@ -612,6 +758,9 @@ namespace crow
 
         bool continue_requested{};
         bool need_to_call_after_handlers_{};
+        bool deferred_{}; // httpgd patch, see response_pending()
+        std::shared_ptr<void> deferred_token_; // httpgd patch, see write_deferred()
+        bool draining_{}; // httpgd patch, see drain_and_close()
         bool need_to_start_read_after_complete_{};
         bool add_keep_alive_{};
 

@@ -3,11 +3,13 @@
 
 #define CROW_MAIN
 #include <R_ext/Print.h>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <compat/optional.hpp>
 #include <condition_variable>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <sys/stat.h>
@@ -35,6 +37,22 @@ constexpr long long PLOT_AREA_MAX = 50000000;
 constexpr double PLOT_ZOOM_MIN = 0.01;
 constexpr double PLOT_ZOOM_MAX = 100;
 
+// How long a request waits for R's main thread to start a re-render, remove
+// or clear; a started call is always waited for. Busy R on Windows still runs
+// tasks every so often (measured: ~0.5 s in Sys.sleep(), ~1 s in a curl
+// download). Busy R elsewhere (a long computation, or an event loop that runs
+// no input handlers, like Rserve's) may not do so for minutes: the viewer
+// then gets the stored plot.
+constexpr uint32_t R_WAIT_MS = 1500;
+constexpr std::uint16_t REQUEST_WORKERS = 4;
+constexpr const char* R_BUSY_MESSAGE =
+    "R is busy and did not process the request in time. Try again when R is idle.";
+
+crow::response r_busy_response()
+{
+  return crow::response(crow::status::SERVICE_UNAVAILABLE, "text/plain", R_BUSY_MESSAGE);
+}
+
 inline crow::json::wvalue device_state_json(const unigd_device_state& state)
 {
   return crow::json::wvalue(
@@ -59,16 +77,15 @@ struct plot_return : public crow::returnable
   const unigd_render_access m_render;
 };
 
-inline std::experimental::optional<UNIGD_PLOT_ID> req_find_id(unigd_api_v1* api,
-                                                              UNIGD_HANDLE ugd_handle,
-                                                              const crow::request& req)
+inline std::experimental::optional<UNIGD_PLOT_ID> req_find_id(
+    unigd_api_v1* api, UNIGD_HANDLE ugd_handle, const crow::query_string& params)
 {
   if (!api)
   {
     return std::experimental::nullopt;
   }
-  const auto p_id = param_to<UNIGD_PLOT_ID>(req.url_params.get("id"));
-  const auto p_index = param_to<UNIGD_PLOT_ID>(req.url_params.get("index"));
+  const auto p_id = param_to<UNIGD_PLOT_ID>(params.get("id"));
+  const auto p_index = param_to<UNIGD_PLOT_ID>(params.get("index"));
   if (!p_id && !p_index)
   {
     return std::experimental::nullopt;
@@ -329,7 +346,12 @@ void WebServer::TokenGuard::after_handle(crow::request& req, crow::response& res
 }
 
 WebServer::WebServer(const HttpgdServerConfig& t_conf)
-    : m_api(ugd::api), m_conf(t_conf), m_app(), m_mtx_update_subs(), m_update_subs()
+    : m_api(ugd::api)
+    , m_api_revision(ugd::api_revision)
+    , m_conf(t_conf)
+    , m_app()
+    , m_mtx_update_subs()
+    , m_update_subs()
 {
   // Crow's log handler is global: install one that outlives every server,
   // once, before any server thread logs.
@@ -558,91 +580,43 @@ void WebServer::setup()
             return crow::response(crow::status::NOT_FOUND);
           });
 
+  // A new plot size, remove and clear may wait for R's main thread: they run
+  // on m_r_tasks, so Crow's request workers never wait for R.
   CROW_ROUTE(m_app, "/plot")
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
-          [&](const crow::request& req)
+          [&](const crow::request& req, crow::response& res)
           {
-            DeviceCall call(*this);
-            if (!call)
+            auto call = std::make_shared<DeviceCall>(*this);
+            if (!*call)
             {
-              return crow::response(crow::status::SERVICE_UNAVAILABLE);
+              res = crow::response(crow::status::SERVICE_UNAVAILABLE);
+              res.end();
+              return;
             }
-            const char* q_width = req.url_params.get("width");
-            const char* q_height = req.url_params.get("height");
-            const char* q_zoom = req.url_params.get("zoom");
-            const auto p_width = param_to<int>(q_width);
-            const auto p_height = param_to<int>(q_height);
-            const auto p_zoom = param_to<double>(q_zoom);
-            const auto valid_size = [](const std::experimental::optional<int>& v)
+            // Without waiting: served unless R is needed.
+            bool busy = false;
+            auto now = plot_response(call->handle(), req.url_params, 0, false, &busy);
+            if (busy && !defer(req, res,
+                               [this, call, params = req.url_params]()
+                               {
+                                 bool b;
+                                 return plot_response(call->handle(), params, R_WAIT_MS,
+                                                      false, &b);
+                               }))
             {
-              return v && *v >= 1 && *v <= PLOT_SIZE_MAX;
-            };
-            if ((q_width && !valid_size(p_width)) ||
-                (q_height && !valid_size(p_height)) ||
-                (q_zoom && !(p_zoom && std::isfinite(*p_zoom) &&
-                             *p_zoom >= PLOT_ZOOM_MIN && *p_zoom <= PLOT_ZOOM_MAX)) ||
-                (p_width && p_height &&
-                 static_cast<long long>(*p_width) * *p_height > PLOT_AREA_MAX))
-            {
-              return crow::response(crow::status::BAD_REQUEST);
-            }
-            double width, height, zoom;
-            if (p_width && p_height)
-            {
-              zoom = p_zoom.value_or(1);
-              width = (*p_width) / zoom;
-              height = (*p_height) / zoom;
-            }
-            else
-            {
-              zoom = 1;
-              width = p_width.value_or(-1);
-              height = p_height.value_or(-1);
-            }
-            const auto p_found = req_find_id(m_api, call.handle(), req);
-            // No id or index selects the last plot; a given one must match
-            if (!p_found && (req.url_params.get("id") || req.url_params.get("index")))
-            {
-              return crow::response(crow::status::NOT_FOUND);
-            }
-            const auto p_id = p_found.value_or(-1);
-            const auto p_renderer =
-                param_to<std::string>(req.url_params.get("renderer")).value_or("svg");
-            const auto p_download = param_to<const char*>(req.url_params.get("download"));
-            if (m_api)
-            {
-              unigd_renderer_info rinfo;
-              auto rinfo_handle = m_api->renderers_find(p_renderer.c_str(), &rinfo);
-
-              if (!rinfo_handle)
+              // Too many requests wait for R already.
+              now = plot_response(call->handle(), req.url_params, 0, true, &busy);
+              if (busy)
               {
-                return crow::response(crow::status::NOT_FOUND);
+                now = r_busy_response();
+                busy = false;
               }
-
-              unigd_render_access render;
-              auto render_handle =
-                  m_api->device_render_create(call.handle(), p_renderer.c_str(), p_id,
-                                              {width, height, zoom}, &render);
-
-              if (!render_handle)
-              {
-                m_api->device_render_destroy(render_handle);
-                m_api->renderers_find_destroy(rinfo_handle);
-                return crow::response(crow::status::NOT_FOUND);
-              }
-
-              auto res = crow::response(plot_return(rinfo, std::move(render)));
-              m_api->device_render_destroy(render_handle);
-              m_api->renderers_find_destroy(rinfo_handle);
-
-              if (p_download)
-              {
-                res.add_header("Content-Disposition", content_disposition(*p_download));
-              }
-              return res;
             }
-
-            return crow::response(crow::status::NOT_FOUND);
+            if (!busy)
+            {
+              res = std::move(now);
+              res.end();
+            }
           });
 
   CROW_ROUTE(m_app, "/info")
@@ -656,48 +630,53 @@ void WebServer::setup()
 
   CROW_ROUTE(m_app, "/remove")
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
-          [&](const crow::request& req)
+          [&](const crow::request& req, crow::response& res)
           {
-            DeviceCall call(*this);
-            if (!call)
+            auto call = std::make_shared<DeviceCall>(*this);
+            if (!*call)
             {
-              return crow::response(crow::status::SERVICE_UNAVAILABLE);
+              res = crow::response(crow::status::SERVICE_UNAVAILABLE);
+              res.end();
+              return;
             }
-            const auto p_id = req_find_id(m_api, call.handle(), req);
-            if (!p_id)
+            // Without the *_wait calls the old calls run here, as before.
+            if (m_api_revision < 1)
             {
-              return crow::response(crow::status::NOT_FOUND);
+              res = remove_response(call->handle(), req.url_params);
+              res.end();
+              return;
             }
-            if (m_api)
+            if (!defer(req, res, [this, call, params = req.url_params]()
+                       { return remove_response(call->handle(), params); }))
             {
-              if (m_api->device_plots_remove(call.handle(), *p_id))
-              {
-                const auto state = m_api->device_state(call.handle());
-                return crow::response(state_json(state));
-              }
+              res = r_busy_response();
+              res.end();
             }
-            return crow::response(crow::status::NOT_FOUND);
           });
 
   CROW_ROUTE(m_app, "/clear")
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
-          [&]()
+          [&](const crow::request& req, crow::response& res)
           {
-            DeviceCall call(*this);
-            if (!call)
+            auto call = std::make_shared<DeviceCall>(*this);
+            if (!*call)
             {
-              return crow::response(crow::status::SERVICE_UNAVAILABLE);
+              res = crow::response(crow::status::SERVICE_UNAVAILABLE);
+              res.end();
+              return;
             }
-            if (!m_api)
+            if (m_api_revision < 1)
             {
-              return crow::response(crow::status::INTERNAL_SERVER_ERROR);
+              res = clear_response(call->handle());
+              res.end();
+              return;
             }
-            if (m_api->device_plots_clear(call.handle()))
+            if (!defer(req, res,
+                       [this, call]() { return clear_response(call->handle()); }))
             {
-              const auto state = m_api->device_state(call.handle());
-              return crow::response(state_json(state));
+              res = r_busy_response();
+              res.end();
             }
-            return crow::response(crow::status::NOT_FOUND);
           });
 
   // Server to client only: clients need no more than control frames.
@@ -747,10 +726,346 @@ void WebServer::setup()
   // Prevent Crow from intercepting SIGINT/SIGTERM - R must handle its own
   // signals, otherwise Ctrl+C breaks when running alongside plumber/Shiny.
   m_app.signal_clear();
-  // Use a fixed thread count instead of hardware_concurrency() to avoid
-  // spawning excessive threads on high-core-count machines. Bump to 4 if
-  // concurrent requests (e.g. sidebar thumbnails) become a bottleneck.
-  m_app.bindaddr(m_conf.host).port(m_conf.port).concurrency(2);
+  // Crow runs concurrency - 1 request workers (plus the accepting thread);
+  // requests that wait for R run on m_r_tasks instead. A fixed count instead
+  // of hardware_concurrency() avoids excessive threads on many-core machines.
+  m_app.bindaddr(m_conf.host).port(m_conf.port).concurrency(REQUEST_WORKERS + 1);
+}
+
+crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
+                                        const crow::query_string& t_params,
+                                        uint32_t t_wait, bool t_stored_size, bool* t_busy)
+{
+  *t_busy = false;
+  const char* q_width = t_params.get("width");
+  const char* q_height = t_params.get("height");
+  const char* q_zoom = t_params.get("zoom");
+  const auto p_width = param_to<int>(q_width);
+  const auto p_height = param_to<int>(q_height);
+  const auto p_zoom = param_to<double>(q_zoom);
+  const auto valid_size = [](const std::experimental::optional<int>& v)
+  {
+    return v && *v >= 1 && *v <= PLOT_SIZE_MAX;
+  };
+  if ((q_width && !valid_size(p_width)) || (q_height && !valid_size(p_height)) ||
+      (q_zoom && !(p_zoom && std::isfinite(*p_zoom) && *p_zoom >= PLOT_ZOOM_MIN &&
+                   *p_zoom <= PLOT_ZOOM_MAX)) ||
+      (p_width && p_height &&
+       static_cast<long long>(*p_width) * *p_height > PLOT_AREA_MAX))
+  {
+    return crow::response(crow::status::BAD_REQUEST);
+  }
+  double width, height, zoom;
+  if (p_width && p_height)
+  {
+    zoom = p_zoom.value_or(1);
+    width = (*p_width) / zoom;
+    height = (*p_height) / zoom;
+  }
+  else
+  {
+    zoom = 1;
+    width = p_width.value_or(-1);
+    height = p_height.value_or(-1);
+  }
+  const auto p_download = param_to<const char*>(t_params.get("download"));
+  if (t_stored_size)
+  {
+    if (p_download)
+    {
+      return r_busy_response();
+    }
+    width = -1;
+    height = -1;
+  }
+  const auto p_found = req_find_id(m_api, t_handle, t_params);
+  // No id or index selects the last plot; a given one must match
+  if (!p_found && (t_params.get("id") || t_params.get("index")))
+  {
+    return crow::response(crow::status::NOT_FOUND);
+  }
+  const auto p_id = p_found.value_or(-1);
+  const auto p_renderer = param_to<std::string>(t_params.get("renderer")).value_or("svg");
+  if (!m_api)
+  {
+    return crow::response(crow::status::NOT_FOUND);
+  }
+
+  unigd_renderer_info rinfo;
+  auto rinfo_handle = m_api->renderers_find(p_renderer.c_str(), &rinfo);
+  if (!rinfo_handle)
+  {
+    return crow::response(crow::status::NOT_FOUND);
+  }
+
+  unigd_render_access render;
+  UNIGD_CALL_STATUS status = UNIGD_CALL_FAILED;
+  UNIGD_RENDER_HANDLE render_handle;
+  if (m_api_revision >= 1)
+  {
+    render_handle =
+        m_api->device_render_create_wait(t_handle, p_renderer.c_str(), p_id,
+                                         {width, height, zoom}, &render, t_wait, &status);
+  }
+  else
+  {
+    render_handle = m_api->device_render_create(t_handle, p_renderer.c_str(), p_id,
+                                                {width, height, zoom}, &render);
+    status = render_handle ? UNIGD_CALL_OK : UNIGD_CALL_FAILED;
+  }
+  const bool busy = status == UNIGD_CALL_BUSY;
+  // Busy without a wait: the caller retries with one, off this thread.
+  // Exports must have the requested size: no stored-size fallback.
+  if (!render_handle || (busy && (t_wait == 0 || p_download)))
+  {
+    m_api->device_render_destroy(render_handle);
+    m_api->renderers_find_destroy(rinfo_handle);
+    if (busy && t_wait == 0)
+    {
+      *t_busy = true;
+      return crow::response(crow::status::SERVICE_UNAVAILABLE);
+    }
+    return busy ? r_busy_response() : crow::response(crow::status::NOT_FOUND);
+  }
+
+  auto res = crow::response(plot_return(rinfo, std::move(render)));
+  m_api->device_render_destroy(render_handle);
+  m_api->renderers_find_destroy(rinfo_handle);
+
+  if (busy || t_stored_size)
+  {
+    // The stored plot at its stored size. unigd notifies clients (new upid)
+    // once R is available, so they ask again.
+    res.add_header("Cache-Control", "no-store");
+  }
+  if (p_download)
+  {
+    res.add_header("Content-Disposition", content_disposition(*p_download));
+  }
+  return res;
+}
+
+crow::response WebServer::remove_response(UNIGD_HANDLE t_handle,
+                                          const crow::query_string& t_params)
+{
+  const auto p_id = req_find_id(m_api, t_handle, t_params);
+  if (!p_id || !m_api)
+  {
+    return crow::response(crow::status::NOT_FOUND);
+  }
+  const auto status =
+      m_api_revision >= 1
+          ? m_api->device_plots_remove_wait(t_handle, *p_id, R_WAIT_MS)
+          : (m_api->device_plots_remove(t_handle, *p_id) ? UNIGD_CALL_OK
+                                                         : UNIGD_CALL_FAILED);
+  if (status == UNIGD_CALL_OK)
+  {
+    return crow::response(state_json(m_api->device_state(t_handle)));
+  }
+  return status == UNIGD_CALL_BUSY ? r_busy_response()
+                                   : crow::response(crow::status::NOT_FOUND);
+}
+
+crow::response WebServer::clear_response(UNIGD_HANDLE t_handle)
+{
+  if (!m_api)
+  {
+    return crow::response(crow::status::INTERNAL_SERVER_ERROR);
+  }
+  const auto status =
+      m_api_revision >= 1
+          ? m_api->device_plots_clear_wait(t_handle, R_WAIT_MS)
+          : (m_api->device_plots_clear(t_handle) ? UNIGD_CALL_OK : UNIGD_CALL_FAILED);
+  if (status == UNIGD_CALL_OK)
+  {
+    return crow::response(state_json(m_api->device_state(t_handle)));
+  }
+  return status == UNIGD_CALL_BUSY ? r_busy_response()
+                                   : crow::response(crow::status::NOT_FOUND);
+}
+
+bool WebServer::defer(const crow::request& t_req, crow::response& t_res,
+                      std::function<crow::response()> t_fun)
+{
+  // Crow's res.end() must run on the connection's IO thread: Crow still
+  // touches res after the handler returns, and end() writes to the socket
+  // directly. So the response is built on the pool and handed over with a
+  // post. The pending response keeps the connection alive until end(); Crow
+  // (patched) closes the connection after it, so pipelined requests can not
+  // reuse req and res meanwhile.
+  auto pending = std::make_shared<PendingResponse>();
+  pending->ioc = t_req.io_context;
+  pending->res = &t_res;
+  {
+    std::lock_guard<std::mutex> _(m_mtx_calls);
+    m_pending.push_back(pending);
+  }
+  const bool queued = m_r_tasks.post(
+      [this, pending, fun = std::move(t_fun)]()
+      {
+        auto result = std::make_shared<crow::response>(crow::status::SERVICE_UNAVAILABLE);
+        if (!m_closing)
+        {
+          try
+          {
+            *result = fun();
+          }
+          catch (...)
+          {
+            *result = crow::response(crow::status::INTERNAL_SERVER_ERROR);
+          }
+        }
+        asio::post(*pending->ioc, [this, pending, result]()
+                   { complete_pending(pending, std::move(*result)); });
+      });
+  if (!queued)
+  {
+    // The caller completes t_res now; nothing may touch it later.
+    pending->done = true;
+    std::lock_guard<std::mutex> _(m_mtx_calls);
+    m_pending.remove(pending);
+    if (m_pending.empty())
+    {
+      m_cv_calls.notify_all();
+    }
+  }
+  return queued;
+}
+
+void WebServer::complete_pending(const std::shared_ptr<PendingResponse>& t_pending,
+                                 crow::response t_result)
+{
+  // Unregisters on any exit, also if end() throws (a write to a gone client).
+  struct unregister
+  {
+    WebServer* server;
+    const std::shared_ptr<PendingResponse>& pending;
+
+    ~unregister()
+    {
+      std::lock_guard<std::mutex> _(server->m_mtx_calls);
+      server->m_pending.remove(pending);
+      if (server->m_pending.empty())
+      {
+        server->m_cv_calls.notify_all();
+      }
+    }
+  } guard{this, t_pending};
+
+  {
+    // An entry that is gone was completed already; its response may be in
+    // use for the next request or freed.
+    std::lock_guard<std::mutex> _(m_mtx_calls);
+    if (std::find(m_pending.begin(), m_pending.end(), t_pending) == m_pending.end())
+    {
+      return;
+    }
+  }
+  if (t_pending->done)
+  {
+    return;
+  }
+  t_pending->done = true;
+  auto& res = *t_pending->res;
+
+  // Counted until the connection has written the response.
+  struct writing_token
+  {
+    explicit writing_token(std::shared_ptr<Writing> t_writing)
+        : writing(std::move(t_writing))
+    {
+      std::lock_guard<std::mutex> _(writing->mutex);
+      ++writing->count;
+    }
+
+    ~writing_token()
+    {
+      {
+        std::lock_guard<std::mutex> _(writing->mutex);
+        --writing->count;
+      }
+      writing->cv.notify_all();
+    }
+
+    writing_token(const writing_token&) = delete;
+    writing_token& operator=(const writing_token&) = delete;
+    std::shared_ptr<Writing> writing;
+  };
+
+  // end() hands the token to the connection; a response that is complete
+  // already (not expected here) would never release it.
+  if (!res.is_completed())
+  {
+    res.deferred_token = std::make_shared<writing_token>(m_writing);
+  }
+  res.code = t_result.code;
+  res.body = std::move(t_result.body);
+  for (const auto& header : t_result.headers)
+  {
+    res.add_header(header.first, header.second);
+  }
+  res.end();  // res may be gone after this
+}
+
+WebServer::TaskPool::TaskPool(std::size_t t_threads, std::size_t t_max_queued)
+    : m_max_queued(t_max_queued)
+{
+  for (std::size_t i = 0; i < t_threads; ++i)
+  {
+    m_threads.emplace_back(&TaskPool::work, this);
+  }
+}
+
+WebServer::TaskPool::~TaskPool()
+{
+  {
+    std::lock_guard<std::mutex> _(m_mutex);
+    m_stop = true;
+  }
+  m_cv.notify_all();
+  for (auto& t : m_threads)
+  {
+    t.join();
+  }
+}
+
+bool WebServer::TaskPool::post(std::function<void()> t_task)
+{
+  {
+    std::lock_guard<std::mutex> _(m_mutex);
+    if (m_tasks.size() >= m_max_queued)
+    {
+      return false;
+    }
+    m_tasks.push_back(std::move(t_task));
+  }
+  m_cv.notify_one();
+  return true;
+}
+
+void WebServer::TaskPool::work()
+{
+  for (;;)
+  {
+    std::function<void()> task;
+    {
+      std::unique_lock<std::mutex> lock(m_mutex);
+      m_cv.wait(lock, [this]() { return m_stop || !m_tasks.empty(); });
+      if (m_tasks.empty())
+      {
+        return;
+      }
+      task = std::move(m_tasks.front());
+      m_tasks.pop_front();
+    }
+    try
+    {
+      task();
+    }
+    catch (...)
+    {
+    }
+  }
 }
 
 void WebServer::run()
@@ -874,8 +1189,36 @@ WebServer::DeviceCall::~DeviceCall()
 void WebServer::device_close()
 {
   {
-    std::lock_guard<std::mutex> _(m_mtx_calls);
+    std::unique_lock<std::mutex> lock(m_mtx_calls);
     m_closing = true;
+    // Requests in flight finish (unigd releases calls waiting for R, busy
+    // right here) and their responses go out while the server still runs.
+    const auto settled = [this]()
+    {
+      return m_device_calls == 0 && m_pending.empty();
+    };
+    if (!m_cv_calls.wait_for(lock, std::chrono::seconds(5), settled))
+    {
+      // Answer the rest now, so no client waits for a server that is gone.
+      for (const auto& pending : m_pending)
+      {
+        asio::post(*pending->ioc,
+                   [this, pending]()
+                   {
+                     complete_pending(
+                         pending, crow::response(crow::status::SERVICE_UNAVAILABLE,
+                                                 "text/plain", "The device is closing."));
+                   });
+      }
+      m_cv_calls.wait_for(lock, std::chrono::seconds(1),
+                          [this]() { return m_pending.empty(); });
+    }
+  }
+  {
+    // Deferred responses still being written need the IO threads.
+    std::unique_lock<std::mutex> lock(m_writing->mutex);
+    m_writing->cv.wait_for(lock, std::chrono::seconds(5),
+                           [this]() { return m_writing->count == 0; });
   }
   if (!stop_server())
   {

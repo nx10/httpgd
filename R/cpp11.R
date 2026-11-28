@@ -15,3 +15,7 @@ httpgd_title_ <- function(devnum, title) {
 httpgd_random_token_ <- function(len) {
   .Call(`_httpgd_httpgd_random_token_`, len)
 }
+
+httpgd_test_block_ <- function(ms) {
+  invisible(.Call(`_httpgd_httpgd_test_block_`, ms))
+}

@@ -141,3 +141,100 @@ stop_r_background <- function(pid_file) {
     tools::pskill(pid)
   }
 }
+
+# Busy-R tests (test-busy.R).
+
+# Lines of a background client script: helpers, then `body`.
+busy_client_lines <- function(port, dir, body) {
+  fns <- c("raw_connect", "raw_request", "ws_open", "ws_read_text")
+  defs <- vapply(fns, function(f) {
+    paste0(f, " <- ", paste(deparse(get(f)), collapse = "\n"))
+  }, character(1))
+  c(defs, sprintf("port <- %d; dir <- %s", port, deparse(dir)), r"--(
+    now <- function() as.numeric(Sys.time())
+    send <- function(path) {
+      con <- raw_connect(port, timeout = 20)
+      writeBin(charToRaw(raw_request(path, c(
+        sprintf("Host: 127.0.0.1:%d", port), "Connection: close"
+      ))), con)
+      con
+    }
+    receive <- function(con, t0) {
+      lines <- tryCatch(readLines(con, warn = FALSE),
+                        error = function(e) "timeout")
+      close(con)
+      status <- if (length(lines) && grepl("^HTTP/", lines[1])) {
+        as.integer(sub("^HTTP/1\\.[01] (\\d+).*$", "\\1", lines[1]))
+      } else {
+        NA_integer_
+      }
+      list(status = status, seconds = now() - t0,
+           body = paste(lines, collapse = "\n"))
+    }
+    fetch <- function(path) {
+      t0 <- now()
+      receive(send(path), t0)
+    }
+    res <- list()
+    ws <- ws_open(port, timeout = 20)
+    file.create(file.path(dir, "ready"))
+    while (!file.exists(file.path(dir, "go"))) Sys.sleep(0.01)
+    Sys.sleep(0.2)
+    t0 <- now()
+  )--", body, r"--(
+    saveRDS(res, file.path(dir, "res.rds.tmp"))
+    file.rename(file.path(dir, "res.rds.tmp"), file.path(dir, "res.rds"))
+  )--")
+}
+
+# Starts the client, waits until it is connected, runs `busy` (which blocks R)
+# and returns the client's results.
+with_busy_client <- function(body, busy) {
+  dir <- tempfile()
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  wait_for_file <- function(name) {
+    end <- Sys.time() + 30
+    while (!file.exists(file.path(dir, name)) && Sys.time() < end) {
+      Sys.sleep(0.05)
+    }
+    file.exists(file.path(dir, name))
+  }
+  pid_file <- start_r_background(
+    busy_client_lines(hgd_details()$port, dir, body)
+  )
+  on.exit(stop_r_background(pid_file), add = TRUE, after = FALSE)
+  testthat::expect_true(wait_for_file("ready"))
+  file.create(file.path(dir, "go"))
+  info <- busy()
+  testthat::expect_true(wait_for_file("res.rds"))
+  c(readRDS(file.path(dir, "res.rds")), info)
+}
+
+state_upid <- function(json) jsonlite::fromJSON(json)$upid
+
+# Reads one HTTP response from `con` by its Content-Length (bytewise:
+# readLines() buffers).
+http_read_response <- function(con) {
+  head <- raw()
+  end_of_head <- as.raw(c(13, 10, 13, 10))
+  while (length(head) < 4 || !identical(tail(head, 4), end_of_head)) {
+    byte <- readBin(con, "raw", 1)
+    if (length(byte) == 0) break
+    head <- c(head, byte)
+  }
+  lines <- strsplit(rawToChar(head), "\r\n", fixed = TRUE)[[1]]
+  len <- grep("^content-length:", lines, ignore.case = TRUE, value = TRUE)
+  len <- if (length(len)) as.integer(sub("^[^:]*:", "", len[1])) else 0L
+  body <- raw()
+  while (length(body) < len) {
+    part <- readBin(con, "raw", len - length(body))
+    if (length(part) == 0) break
+    body <- c(body, part)
+  }
+  body <- rawToChar(body)
+  list(
+    status = if (length(lines)) lines[1] else "", headers = lines[-1],
+    body = body
+  )
+}
