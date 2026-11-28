@@ -346,7 +346,7 @@ function analyze() {
   const rOut = {};
   for (const l of (safeRead(path.join(OUT, 'session.log')) ?? '').split(/\r?\n/)) {
     // sanitizer stack frames are reported separately
-    if (l && !l.startsWith('@@') && !/^s+#d+ |runtime error:|^SUMMARY: /.test(l)) rOut[l.slice(0, 160)] = (rOut[l.slice(0, 160)] ?? 0) + 1;
+    if (l && !l.startsWith('@@') && !/^\s+#\d+ |runtime error:|^SUMMARY: /.test(l)) rOut[l.slice(0, 160)] = (rOut[l.slice(0, 160)] ?? 0) + 1;
   }
   summary.rOutput = rOut;
   summary.stepTimes = stepTimes;
