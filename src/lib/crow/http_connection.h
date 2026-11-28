@@ -199,7 +199,14 @@ namespace crow
                     };
                     need_to_call_after_handlers_ = true;
                     handler_->handle(req_, res, routing_handle_result_);
-                    if (add_keep_alive_)
+                    // httpgd patch: a response completed later closes the
+                    // connection, see response_pending().
+                    if (!res.completed_)
+                    {
+                        close_connection_ = true;
+                        res.set_header("connection", "close");
+                    }
+                    else if (add_keep_alive_)
                         res.set_header("connection", "Keep-Alive");
                 }
                 else
@@ -213,12 +220,19 @@ namespace crow
             }
         }
 
+        /// httpgd patch: the handler returned without completing the response.
+        /// The parser stops after this request (pipelined requests would
+        /// overwrite req_ and res) and the connection closes after the
+        /// response, which also covers the streamed write, which never
+        /// restarts reading.
+        bool response_pending() const
+        {
+            return need_to_call_after_handlers_ && !res.completed_;
+        }
+
         /// Call the after handle middleware and send the write the response to the connection.
         void complete_request()
         {
-            // httpgd patch: a response completed after the handler returned holds
-            // the only reference to this connection, which prepare_buffers() drops.
-            auto self = this->shared_from_this();
             CROW_LOG_INFO << "Response: " << this << ' ' << req_.raw_url << ' ' << res.code << ' ' << close_connection_;
             res.is_alive_helper_ = nullptr;
 

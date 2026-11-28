@@ -102,7 +102,9 @@ namespace crow
 
             self->message_complete = true;
             self->process_message();
-            return 0;
+            // httpgd patch: stop parsing at a pending response, see
+            // Connection::response_pending().
+            return self->handler_->response_pending() ? 1 : 0;
         }
         HTTPParser(Handler* handler):
           http_parser(),
@@ -130,6 +132,12 @@ namespace crow
             };
 
             int nparsed = http_parser_execute(this, &settings_, buffer, length);
+            if (http_errno == CHPE_CB_message_complete && handler_->response_pending())
+            {
+                // httpgd patch: stopped by on_message_complete(), not an error.
+                http_errno = CHPE_OK;
+                return true;
+            }
             if (http_errno != CHPE_OK)
             {
                 return false;

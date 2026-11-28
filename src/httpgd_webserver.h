@@ -85,19 +85,22 @@ class WebServer
 
   // Threads for requests that may wait for R's main thread.
   static constexpr std::size_t R_TASK_THREADS = 4;
+  static constexpr std::size_t R_TASKS_QUEUED_MAX = 16;
 
   class TaskPool
   {
    public:
-    explicit TaskPool(std::size_t t_threads);
+    TaskPool(std::size_t t_threads, std::size_t t_max_queued);
     // Runs the queued tasks, then joins.
     ~TaskPool();
     TaskPool(const TaskPool&) = delete;
     TaskPool& operator=(const TaskPool&) = delete;
 
-    void post(std::function<void()> t_task);
+    // False if the queue is full.
+    bool post(std::function<void()> t_task);
 
    private:
+    std::size_t m_max_queued;
     std::mutex m_mutex;
     std::condition_variable m_cv;
     std::deque<std::function<void()>> m_tasks;
@@ -135,6 +138,8 @@ class WebServer
 
  private:
   unigd_api_v1* m_api = nullptr;
+  // 0: unigd without the *_wait calls; everything runs as before.
+  int m_api_revision = 0;
   // Set after device_attach() returns; handlers may run before that.
   std::atomic<UNIGD_HANDLE> m_ugd_handle{nullptr};
   unigd_graphics_client m_client;
@@ -151,19 +156,25 @@ class WebServer
   std::mutex m_mtx_calls;
   std::condition_variable m_cv_calls;
   int m_device_calls = 0;
+  int m_deferred = 0;  // responses not yet completed by defer()
   std::mutex m_mtx_start_error;
   std::string m_start_error;
   // Last member: joined before anything its tasks use is destroyed.
-  TaskPool m_r_tasks{R_TASK_THREADS};
+  TaskPool m_r_tasks{R_TASK_THREADS, R_TASKS_QUEUED_MAX};
 
   crow::json::wvalue state_json(const unigd_device_state& state);
-  crow::response plot_response(UNIGD_HANDLE t_handle, const crow::query_string& t_params);
+  // t_wait 0: never waits for R; *t_busy is set if R is needed. With
+  // t_stored_size, renders the stored size (503 for exports).
+  crow::response plot_response(UNIGD_HANDLE t_handle, const crow::query_string& t_params,
+                               uint32_t t_wait, bool t_stored_size, bool* t_busy);
   crow::response remove_response(UNIGD_HANDLE t_handle,
                                  const crow::query_string& t_params);
   crow::response clear_response(UNIGD_HANDLE t_handle);
-  // Runs t_fun on m_r_tasks and completes t_res with its result.
-  void defer(const crow::request& t_req, crow::response& t_res,
+  // Runs t_fun on m_r_tasks and completes t_res with its result. False (t_res
+  // untouched) if too many tasks are queued.
+  bool defer(const crow::request& t_req, crow::response& t_res,
              std::function<crow::response()> t_fun);
+  void deferred_done();
   void setup();
   void run();
   bool wait_for_start();

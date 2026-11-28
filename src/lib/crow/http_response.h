@@ -247,7 +247,11 @@ namespace crow
                 }
                 if (complete_request_handler_)
                 {
-                    complete_request_handler_();
+                    // httpgd patch: the handler may hold the only reference
+                    // to the connection that owns this response, and the
+                    // connection resets it. Keep it alive until we are done.
+                    auto handler = complete_request_handler_;
+                    handler();
                     manual_length_header = false;
                     skip_body = false;
                 }

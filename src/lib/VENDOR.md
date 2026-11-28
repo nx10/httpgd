@@ -58,12 +58,22 @@
     the rewritten `url`. httpgd's log handler drops Crow's log messages; this
     only matters when debugging.
 
-11. **http_connection.h:217** - `complete_request()` keeps a reference to its
-    connection while it runs. A response completed after the handler returned
-    (`res.end()` posted to the connection's IO thread, which httpgd does for
-    requests that wait for R) holds the only reference to the connection in
-    its completion handler, and `prepare_buffers()` resets that handler, so
-    the connection was destroyed in the middle of `complete_request()`.
+11. **Responses completed after the handler returned.** httpgd completes
+    requests that wait for R later: the handler returns, and `res.end()` is
+    posted to the connection's IO thread (`req.io_context`).
+    - **http_response.h `end()`** calls a copy of `complete_request_handler_`.
+      The handler can hold the only reference to the connection that owns
+      the response, and `prepare_buffers()` resets it, so the connection was
+      destroyed in the middle of `complete_request()`.
+    - **http_connection.h `handle()`, `response_pending()`, parser.h
+      `on_message_complete()`, `feed()`** - after a handler that leaves its
+      response pending, the parser stops (the rest of the read, i.e.
+      pipelined requests, is dropped) and the connection closes after the
+      response (`Connection: close`). Before, a pipelined request in the same
+      read was parsed into the pending request's `req_` and handled into its
+      `res`. Closing also covers the streamed write branch of
+      `do_write_general()`, which never restarts reading after a deferred
+      response.
 
 httpgd also builds Crow with `CROW_DISABLE_STATIC_DIR` (`src/Makevars*`), which
 removes the built-in `/static/<path>` route serving `static/` of the working
