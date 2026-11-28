@@ -15,12 +15,13 @@
 - `hgd(cors = FALSE)`, the default, now sends no CORS headers. Before, `Access-Control-Allow-Origin: *` was sent regardless of `cors`.
 - Security tokens are drawn from the operating system's random source instead of a time-seeded generator, and `token = TRUE` now generates 16 instead of 8 characters.
 - The `download` file name of `/plot` is sanitized before it goes into the `Content-Disposition` header: control characters are removed, quotes, backslashes and path separators are replaced, and non-ASCII names are sent as RFC 5987 `filename*`.
-- `/plot` returns 400 for invalid sizes: `width` and `height` must be whole numbers from 1 to 10000 pixels and `zoom` a number from 0.01 to 100. Before, `zoom = 0` or very large sizes could make R allocate huge buffers.
+- `/plot` returns 400 for invalid sizes: `width` and `height` must be whole numbers from 1 to 10000 pixels with at most 50 megapixels in total, and `zoom` a number from 0.01 to 100. Before, `zoom = 0` or very large sizes could make R allocate huge buffers.
 - `hgd()` starts the server before attaching it to the device and errors with the reason when it cannot start (for example when the port is in use, or for an invalid `host` or `port`), instead of crashing R or returning a device without a server. A failed start leaves no server attached, so it can be retried on the same device. Requests that arrive before the device is attached get 503. On Windows a port that is already in use is no longer silently shared.
 - Closing the device right after opening it no longer hangs.
 - Closing the device while a request that needs R (such as `/remove`, `/clear` or a re-render in `/plot`) is in progress no longer hangs R. New requests get 503 once the device is closing, and requests in progress are given up by unigd. Requires unigd 0.2.0.9000 or later.
 - Closing one of several httpgd devices no longer leaves the others logging through a freed handler.
 - `/info` and `hgd_details()` report the actual package version (it said 2.1.3).
+- The token is compared in constant time.
 
 # httpgd 2.1.4
 

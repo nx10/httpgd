@@ -26,8 +26,10 @@ namespace
 {
 const char* HTTPGD_CLIENT_INFO = "httpgd " HTTPGD_VERSION;
 
-// /plot limits: width and height in pixels, zoom as scale factor.
+// /plot limits: width and height in pixels, zoom as scale factor. The area
+// cap bounds raster memory (4 bytes per pixel).
 constexpr int PLOT_SIZE_MAX = 10000;
+constexpr long long PLOT_AREA_MAX = 50000000;
 constexpr double PLOT_ZOOM_MIN = 0.01;
 constexpr double PLOT_ZOOM_MAX = 100;
 
@@ -170,6 +172,21 @@ std::string content_disposition(const std::string& name)
   return value;
 }
 
+// Comparison time does not depend on where the strings differ.
+bool equal_constant_time(const std::string& a, const std::string& b)
+{
+  if (a.size() != b.size())
+  {
+    return false;
+  }
+  unsigned char diff = 0;
+  for (std::size_t i = 0; i < a.size(); ++i)
+  {
+    diff |= static_cast<unsigned char>(a[i] ^ b[i]);
+  }
+  return diff == 0;
+}
+
 }  // namespace
 
 void HttpgdLogHandler::log(std::string message, crow::LogLevel level)
@@ -239,7 +256,7 @@ bool WebServer::TokenGuard::valid(const crow::request& req) const
   {
     user_token = param_to<std::string>(req.url_params.get("token"));
   }
-  return user_token && (user_token.value() == m_token);
+  return user_token && equal_constant_time(*user_token, m_token);
 }
 
 void WebServer::TokenGuard::before_handle(crow::request& req, crow::response& res,
@@ -498,7 +515,9 @@ void WebServer::setup()
             if ((q_width && !valid_size(p_width)) ||
                 (q_height && !valid_size(p_height)) ||
                 (q_zoom && !(p_zoom && std::isfinite(*p_zoom) &&
-                             *p_zoom >= PLOT_ZOOM_MIN && *p_zoom <= PLOT_ZOOM_MAX)))
+                             *p_zoom >= PLOT_ZOOM_MIN && *p_zoom <= PLOT_ZOOM_MAX)) ||
+                (p_width && p_height &&
+                 static_cast<long long>(*p_width) * *p_height > PLOT_AREA_MAX))
             {
               return crow::response(crow::status::BAD_REQUEST);
             }

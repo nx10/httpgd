@@ -199,7 +199,8 @@ test_that("Plot size and zoom are validated", {
     status(width = -400, height = 300),
     status(width = 10001, height = 300),
     status(width = 400, height = "1000000000"),
-    status(width = "abc", height = 300)
+    status(width = "abc", height = 300),
+    status(width = 10000, height = 10000)
   )
   dev.off()
   expect_equal(ok, rep(200, length(ok)))
