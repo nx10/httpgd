@@ -12,6 +12,7 @@
 - Server tests are skipped on CRAN.
 - The WebSocket endpoint now requires the security token like the HTTP endpoints (as `token` query parameter or `X-HTTPGD-TOKEN` header), and messages sent by one client are no longer forwarded to the other clients. The bundled client sends the token; so does vscode-R since 3.2.0. Clients that open the WebSocket without the token are rejected and have to poll instead.
 - The static file route only serves plain file names from the client directory. Before, on Windows, a path with `..\` could read files outside of it. Crow's default `/static/` route (files in a `static/` folder of the working directory) is disabled.
+- `hgd(cors = FALSE)`, the default, now sends no CORS headers. Before, `Access-Control-Allow-Origin: *` was sent regardless of `cors`.
 
 # httpgd 2.1.4
 

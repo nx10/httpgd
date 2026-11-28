@@ -113,3 +113,18 @@ test_that("No static route outside the www directory", {
   expect_equal(res$status, 404L)
   expect_false(any(grepl("not public", res$lines)))
 })
+
+test_that("No CORS headers unless cors = TRUE", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  origin <- httr::add_headers(Origin = "http://example.com")
+  hgd(token = FALSE, cors = FALSE, silent = TRUE)
+  res_off <- fetch_get(hgd_url("state"), origin)
+  dev.off()
+  hgd(token = FALSE, cors = TRUE, silent = TRUE)
+  res_on <- fetch_get(hgd_url("state"), origin)
+  dev.off()
+  expect_equal(httr::status_code(res_off), 200)
+  expect_false(any(grepl("^access-control-", names(httr::headers(res_off)))))
+  expect_equal(httr::headers(res_on)[["access-control-allow-origin"]], "*")
+})

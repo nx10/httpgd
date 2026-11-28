@@ -265,10 +265,15 @@ void WebServer::run()
 {
   crow::logger::setHandler(&m_log_handler);
 
+  auto& cors = m_app.get_middleware<crow::CORSHandler>();
   if (m_conf.cors)
   {
-    auto& cors = m_app.get_middleware<crow::CORSHandler>();
     cors.global().headers("Access-Control-Allow-Origin", "*");
+  }
+  else
+  {
+    // CORSHandler sends "*" headers by default
+    cors.global().ignore();
   }
 
   if (m_conf.use_token)
