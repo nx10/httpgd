@@ -59,7 +59,7 @@
     only matters when debugging.
 
 11. **Responses completed after the handler returned.** httpgd completes
-    requests that wait for R later: the handler returns, and `res.end()` is
+    plots and requests that wait for R later: the handler returns, and `res.end()` is
     posted to the connection's IO thread (`req.io_context`).
     - **http_response.h `end()`** calls a copy of `complete_request_handler_`.
       The handler can hold the only reference to the connection that owns
@@ -135,6 +135,19 @@
     `manual_length_header`, which a HEAD request that did not go through
     `end()` (e.g. a 400) left set, so the next response on the connection
     lost its body.
+
+16. **http_request.h `request`** - `http_ver_major`, `http_ver_minor`,
+    `keep_alive`, `close_connection` and `upgrade` are value-initialized.
+    `request()` left them uninitialized and `HTTPParser::clear()` copies a
+    fresh request, which reads them (undefined behavior, reported by UBSan).
+
+17. **http_server.h `shutting_down_`** is a `std::atomic<bool>`. `stop()`
+    writes it on the thread that stops the server while `do_accept()` reads it
+    on the server thread.
+
+18. **routing.h `WebSocketRule::handle_upgrade()`** passes the payload limit
+    as a local instead of storing it in the shared `max_payload_` member,
+    which IO threads wrote concurrently on every upgrade.
 
 httpgd also builds Crow with `CROW_DISABLE_STATIC_DIR` (`src/Makevars*`), which
 removes the built-in `/static/<path>` route serving `static/` of the working

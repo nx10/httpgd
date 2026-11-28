@@ -53,6 +53,12 @@ crow::response r_busy_response()
   return crow::response(crow::status::SERVICE_UNAVAILABLE, "text/plain", R_BUSY_MESSAGE);
 }
 
+crow::response server_busy_response()
+{
+  return crow::response(crow::status::SERVICE_UNAVAILABLE, "text/plain",
+                        "Too many requests in progress. Try again later.");
+}
+
 crow::response closing_response()
 {
   return crow::response(crow::status::SERVICE_UNAVAILABLE, "text/plain",
@@ -586,8 +592,9 @@ void WebServer::setup()
             return crow::response(crow::status::NOT_FOUND);
           });
 
-  // A new plot size, remove and clear may wait for R's main thread: they run
-  // on m_r_tasks, so Crow's request workers never wait for R.
+  // Renders, remove and clear run on m_tasks: a new plot size, remove and
+  // clear may wait for R's main thread, and a large render would block every
+  // connection of its request worker.
   CROW_ROUTE(m_app, "/plot")
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
           [&](const crow::request& req, crow::response& res)
@@ -599,30 +606,10 @@ void WebServer::setup()
               res.end();
               return;
             }
-            // Without waiting: served unless R is needed.
-            bool busy = false;
-            auto now = plot_response(call->handle(), req.url_params, 0, false, &busy);
-            if (busy && !defer(req, res,
-                               [this, call, params = req.url_params]()
-                               {
-                                 bool b;
-                                 return plot_response(call->handle(), params, R_WAIT_MS,
-                                                      false, &b);
-                               }))
+            if (!defer(req, res, [this, call, params = req.url_params]()
+                       { return plot_response(call->handle(), params); }))
             {
-              // Too many requests wait for R already.
-              now = plot_response(call->handle(), req.url_params, 0, true, &busy);
-              if (busy)
-              {
-                now = r_busy_response();
-                busy = false;
-              }
-            }
-            if (!busy)
-            {
-              res = std::move(now);
-              // dev.off() waits for device calls, not for the write.
-              call.reset();
+              res = server_busy_response();
               res.end();
             }
           });
@@ -658,7 +645,7 @@ void WebServer::setup()
             if (!defer(req, res, [this, call, params = req.url_params]()
                        { return remove_response(call->handle(), params); }))
             {
-              res = r_busy_response();
+              res = server_busy_response();
               res.end();
             }
           });
@@ -684,7 +671,7 @@ void WebServer::setup()
             if (!defer(req, res,
                        [this, call]() { return clear_response(call->handle()); }))
             {
-              res = r_busy_response();
+              res = server_busy_response();
               res.end();
             }
           });
@@ -737,16 +724,14 @@ void WebServer::setup()
   // signals, otherwise Ctrl+C breaks when running alongside plumber/Shiny.
   m_app.signal_clear();
   // Crow runs concurrency - 1 request workers (plus the accepting thread);
-  // requests that wait for R run on m_r_tasks instead. A fixed count instead
+  // renders and requests that wait for R run on m_tasks instead. A fixed count instead
   // of hardware_concurrency() avoids excessive threads on many-core machines.
   m_app.bindaddr(m_conf.host).port(m_conf.port).concurrency(REQUEST_WORKERS + 1);
 }
 
 crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
-                                        const crow::query_string& t_params,
-                                        uint32_t t_wait, bool t_stored_size, bool* t_busy)
+                                        const crow::query_string& t_params)
 {
-  *t_busy = false;
   const char* q_width = t_params.get("width");
   const char* q_height = t_params.get("height");
   const char* q_zoom = t_params.get("zoom");
@@ -779,15 +764,6 @@ crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
     height = p_height.value_or(-1);
   }
   const auto p_download = param_to<const char*>(t_params.get("download"));
-  if (t_stored_size)
-  {
-    if (p_download)
-    {
-      return r_busy_response();
-    }
-    width = -1;
-    height = -1;
-  }
   const auto p_found = req_find_id(m_api, t_handle, t_params);
   // No id or index selects the last plot; a given one must match
   if (!p_found && (t_params.get("id") || t_params.get("index")))
@@ -813,9 +789,9 @@ crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
   UNIGD_RENDER_HANDLE render_handle;
   if (m_api_revision >= 1)
   {
-    render_handle =
-        m_api->device_render_create_wait(t_handle, p_renderer.c_str(), p_id,
-                                         {width, height, zoom}, &render, t_wait, &status);
+    render_handle = m_api->device_render_create_wait(t_handle, p_renderer.c_str(), p_id,
+                                                     {width, height, zoom}, &render,
+                                                     R_WAIT_MS, &status);
   }
   else
   {
@@ -824,17 +800,12 @@ crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
     status = render_handle ? UNIGD_CALL_OK : UNIGD_CALL_FAILED;
   }
   const bool busy = status == UNIGD_CALL_BUSY;
-  // Busy without a wait: the caller retries with one, off this thread.
-  // Exports must have the requested size: no stored-size fallback.
-  if (!render_handle || (busy && (t_wait == 0 || p_download)))
+  // R did not start the re-render in time. Exports get 503 (asking again
+  // later helps) instead of the stored size.
+  if (!render_handle || (busy && p_download))
   {
     m_api->device_render_destroy(render_handle);
     m_api->renderers_find_destroy(rinfo_handle);
-    if (busy && t_wait == 0)
-    {
-      *t_busy = true;
-      return crow::response(crow::status::SERVICE_UNAVAILABLE);
-    }
     return busy ? r_busy_response() : crow::response(crow::status::NOT_FOUND);
   }
 
@@ -842,10 +813,23 @@ crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
   m_api->device_render_destroy(render_handle);
   m_api->renderers_find_destroy(rinfo_handle);
 
-  if (busy || t_stored_size)
+  // R can not replay a plot with the display list inhibited, nor one it is
+  // drawing on: unigd renders those at their stored size, also for exports.
+  // Asking again without waiting tells whether the stored page has the
+  // requested size (racy: another request may replay it meanwhile).
+  bool stored_size = busy;
+  if (!busy && m_api_revision >= 1 && (p_width || p_height))
   {
-    // The stored plot at its stored size. unigd notifies clients (new upid)
-    // once R is available, so they ask again.
+    unigd_render_access probe;
+    UNIGD_CALL_STATUS probe_status = UNIGD_CALL_FAILED;
+    m_api->device_render_destroy(m_api->device_render_create_wait(
+        t_handle, "meta", p_id, {width, height, zoom}, &probe, 0, &probe_status));
+    stored_size = probe_status == UNIGD_CALL_BUSY;
+  }
+  if (stored_size)
+  {
+    // Not the requested size, so not cached. When R was busy or drawing,
+    // unigd notifies clients (new upid) once it is done, so they ask again.
     res.add_header("Cache-Control", "no-store");
   }
   if (p_download)
@@ -910,7 +894,7 @@ bool WebServer::defer(const crow::request& t_req, crow::response& t_res,
     std::lock_guard<std::mutex> _(m_mtx_calls);
     m_pending.push_back(pending);
   }
-  const bool queued = m_r_tasks.post(
+  const bool queued = m_tasks.post(
       [this, pending, fun = std::move(t_fun)]()
       {
         auto result = std::make_shared<crow::response>(closing_response());
@@ -1227,9 +1211,10 @@ void WebServer::device_close()
     }
   }
   {
-    // Deferred responses still being written need the IO threads.
+    // Deferred responses still being written need the IO threads. Every plot
+    // is deferred, so a client that does not read holds this up: briefly.
     std::unique_lock<std::mutex> lock(m_writing->mutex);
-    m_writing->cv.wait_for(lock, std::chrono::seconds(5),
+    m_writing->cv.wait_for(lock, std::chrono::seconds(1),
                            [this]() { return m_writing->count == 0; });
   }
   if (!stop_server())

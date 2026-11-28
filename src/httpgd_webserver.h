@@ -84,9 +84,11 @@ class WebServer
     bool m_ok;
   };
 
-  // Threads for requests that may wait for R's main thread.
-  static constexpr std::size_t R_TASK_THREADS = 4;
-  static constexpr std::size_t R_TASKS_QUEUED_MAX = 16;
+  // Threads for renders and for requests that may wait for R's main thread,
+  // so Crow's request workers only do IO. Waits for R are bounded (R_WAIT_MS)
+  // and take no CPU; renders are held up only while every thread waits.
+  static constexpr std::size_t TASK_THREADS = 8;
+  static constexpr std::size_t TASKS_QUEUED_MAX = 32;
 
   class TaskPool
   {
@@ -182,17 +184,15 @@ class WebServer
   std::mutex m_mtx_start_error;
   std::string m_start_error;
   // Last member: joined before anything its tasks use is destroyed.
-  TaskPool m_r_tasks{R_TASK_THREADS, R_TASKS_QUEUED_MAX};
+  TaskPool m_tasks{TASK_THREADS, TASKS_QUEUED_MAX};
 
   crow::json::wvalue state_json(const unigd_device_state& state);
-  // t_wait 0: never waits for R; *t_busy is set if R is needed. With
-  // t_stored_size, renders the stored size (503 for exports).
-  crow::response plot_response(UNIGD_HANDLE t_handle, const crow::query_string& t_params,
-                               uint32_t t_wait, bool t_stored_size, bool* t_busy);
+  // Runs on m_tasks: renders, and waits for R at most R_WAIT_MS.
+  crow::response plot_response(UNIGD_HANDLE t_handle, const crow::query_string& t_params);
   crow::response remove_response(UNIGD_HANDLE t_handle,
                                  const crow::query_string& t_params);
   crow::response clear_response(UNIGD_HANDLE t_handle);
-  // Runs t_fun on m_r_tasks and completes t_res with its result. False (t_res
+  // Runs t_fun on m_tasks and completes t_res with its result. False (t_res
   // untouched) if too many tasks are queued.
   bool defer(const crow::request& t_req, crow::response& t_res,
              std::function<crow::response()> t_fun);

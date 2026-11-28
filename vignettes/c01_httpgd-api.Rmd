@@ -121,7 +121,10 @@ unigd::ugd_render() # last plot, cached size
 | `index`    | Plot history index.          | Newest plot.                                            |
 | `id`       | Static plot ID.              | `index` will be used.                                   |
 | `renderer` | Renderer.                    | `svg`.                                                  |
+| `download` | File name.                   | (Sent as an attachment with this name when set.)        |
 | `token`    | [Security token](#security). | (The `X-HTTPGD-TOKEN` header can be set alternatively.) |
+
+A new size needs R to replay the plot. A plot R can not replay (recorded with `dev.control("inhibit")`, or being drawn at the moment) comes at its stored size, and if R does not start the replay within 1.5 seconds the stored plot is returned (503 with `download`). Responses at a size other than the requested one have `Cache-Control: no-store`.
 
 **Note:** The HTTP API uses 0-based indexing, the R API uses 1-based indexing. The first plot is `/plot?index=0` in HTTP and `ugd_render(page = 1)` in R.
 

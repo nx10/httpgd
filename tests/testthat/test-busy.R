@@ -122,14 +122,36 @@ test_that("keep-alive connections serve several requests", {
     expect_match(res$status, "200", fixed = TRUE)
     expect_match(res$body, "upid", fixed = TRUE)
   }
-  # A plot that needs no R and does not wait keeps the connection too.
+})
+
+test_that("large renders do not hold up other requests", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE, width = 600, height = 400)
+  on.exit(dev.off())
+  plot(stats::rnorm(5000), stats::rnorm(5000))
+  port <- hgd_details()$port
   host <- sprintf("Host: 127.0.0.1:%d", port)
-  writeBin(charToRaw(raw_request("/plot", host)), con)
-  res <- http_read_response(con)
-  expect_match(res$status, "200", fixed = TRUE)
-  writeBin(charToRaw(req), con)
-  res <- http_read_response(con)
-  expect_match(res$status, "200", fixed = TRUE)
+  # The stored size zoomed (no R needed), one per request worker: when they
+  # rendered there, /state waited for one.
+  path <- "/plot?renderer=png&width=4800&height=3200&zoom=8"
+  renders <- lapply(1:4, function(i) {
+    con <- raw_connect(port, timeout = 30)
+    writeBin(charToRaw(raw_request(path, c(host, "Connection: close"))), con)
+    con
+  })
+  on.exit(for (con in renders) close(con), add = TRUE, after = FALSE)
+  Sys.sleep(0.1)
+  state <- raw_http_get(port, "/state")
+  # Answered while every render is still running.
+  pending <- !socketSelect(renders, timeout = 0)
+  status <- vapply(renders, function(con) {
+    # The status code of the status line.
+    as.integer(substr(readLines(con, n = 1, warn = FALSE), 10, 12))
+  }, integer(1))
+  expect_equal(state$status, 200L)
+  expect_true(all(pending))
+  expect_equal(status, rep(200L, 4))
 })
 
 test_that("a pipelined request after one that waits for R is not mixed up", {
