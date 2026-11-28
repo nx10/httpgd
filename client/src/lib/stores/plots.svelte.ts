@@ -5,8 +5,13 @@ const SCALE_DEFAULT = 1.25;
 const SCALE_STEP = SCALE_DEFAULT / 12.0;
 const SCALE_MIN = 0.5;
 // While R draws, every flush is a new upid; the newest thumbnail waits for
-// this long without one.
+// this long without one, but at most THUMB_MAX_WAIT.
 const THUMB_SETTLE = 250;
+const THUMB_MAX_WAIT = 1000;
+// Aspect ratios of the plot view whose image a thumbnail can share: wider or
+// taller views would be cropped much more than the usual thumbnail.
+const SHARE_ASPECT_MIN = 1.2;
+const SHARE_ASPECT_MAX = 2;
 
 class PlotsStore {
   plots = $state<IdResponse[]>([]);
@@ -23,8 +28,10 @@ class PlotsStore {
   // upid each plot had when it was last the newest plot.
   private thumbUpids = $state.raw<Record<PlotId, string>>({});
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
-  // URL of the main image, when it is one (not inlined).
-  mainUrl = $state<string | null>(null);
+  private settleSince: number | undefined;
+  // Size of the plot view; PlotDisplay sets it with its own, so the URLs of
+  // the main image and a shared thumbnail always match.
+  viewSize = $state.raw<[number, number]>([0, 0]);
 
   base = "";
   token?: string;
@@ -55,6 +62,8 @@ class PlotsStore {
     if (id === this.serverId) return;
     this.serverId = id;
     this.thumbUpids = {};
+    clearTimeout(this.settleTimer);
+    this.settleSince = undefined;
   }
 
   updatePlots(data: PlotsResponse) {
@@ -76,7 +85,12 @@ class PlotsStore {
     }
     this.thumbUpids = next;
     clearTimeout(this.settleTimer);
-    this.settleTimer = setTimeout(() => this.settleThumbs(), THUMB_SETTLE);
+    this.settleSince ??= Date.now();
+    const wait = Math.min(
+      THUMB_SETTLE,
+      this.settleSince + THUMB_MAX_WAIT - Date.now(),
+    );
+    this.settleTimer = setTimeout(() => this.settleThumbs(), wait);
 
     this.plots = data.plots;
     this.upid = upid;
@@ -87,20 +101,32 @@ class PlotsStore {
   }
 
   private settleThumbs() {
+    this.settleSince = undefined;
     const id = this.plots.at(-1)?.id;
     if (id !== undefined && this.thumbUpids[id] !== this.upid) {
       this.thumbUpids = { ...this.thumbUpids, [id]: this.upid };
     }
   }
 
-  // The newest plot, when it is shown as an image, shares that image: the
-  // browser fetches and decodes it once for both.
-  thumbSharesMain(plotId: PlotId): boolean {
-    return (
-      this.mainUrl !== null &&
-      plotId === this.currentPlotId &&
-      plotId === this.plots.at(-1)?.id
-    );
+  // The main image, as PlotDisplay shows it; null when inlined.
+  get mainImageUrl(): string | null {
+    const [width, height] = this.viewSize;
+    if (this.inline || width === 0 || height === 0) return null;
+    return this.getPlotImageUrl(width, height);
+  }
+
+  // The newest plot's thumbnail, while that plot is shown as an image, shares
+  // its URL: the browser fetches and decodes it once for both. It then shows
+  // the plot as the view does, at the view's zoom.
+  sharedThumbUrl(plotId: PlotId): string | null {
+    if (plotId !== this.currentPlotId || plotId !== this.plots.at(-1)?.id) {
+      return null;
+    }
+    const [width, height] = this.viewSize;
+    const aspect = width / height;
+    if (!(aspect >= SHARE_ASPECT_MIN && aspect <= SHARE_ASPECT_MAX))
+      return null;
+    return this.mainImageUrl;
   }
 
   cacheKey(upid: string = this.upid): string {

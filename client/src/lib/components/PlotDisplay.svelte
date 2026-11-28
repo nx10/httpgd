@@ -28,7 +28,6 @@
 
   $effect(() => {
     src = plotUrl;
-    plotsStore.mainUrl = plotsStore.inline ? null : plotUrl;
   });
 
   // Inlined: page fonts apply, unlike in an image.
@@ -78,6 +77,7 @@
     const apply = (w: number, h: number) => {
       width = w;
       height = h;
+      plotsStore.viewSize = [w, h];
     };
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
