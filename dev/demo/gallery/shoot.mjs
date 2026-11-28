@@ -56,14 +56,31 @@ for (const name of names) {
   fs.mkdirSync(work, { recursive: true });
   const file = `${name}.png`;
   log(`${name}: start`);
-  // Targets set ctx.page (for a failure screenshot) and ctx.close.
-  const ctx = { work, png: path.join(OUT, file), page: null };
+  // Targets set ctx.page (for a failure screenshot) and ctx.close. After a
+  // timeout, ctx.signal is aborted: a target still running can not start an
+  // editor or write its screenshot any more.
+  const abort = new AbortController();
+  const ctx = {
+    work,
+    page: null,
+    signal: abort.signal,
+    async screenshot(page) {
+      abort.signal.throwIfAborted();
+      await page.screenshot({ path: path.join(OUT, file) });
+    },
+  };
   try {
     let timer;
     const limit = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`took over ${LIMIT / 60000} minutes`)), LIMIT)));
-    await Promise.race([t.shoot(ctx), limit]).finally(() => clearTimeout(timer));
+    const run = t.shoot(ctx);
+    run.catch(() => {}); // still running after a timeout: fails on its own
+    await Promise.race([run, limit]).finally(() => {
+      clearTimeout(timer);
+      abort.abort(new Error('target timed out'));
+    });
+    const versions = t.versions();
     tiles.push({ target: name, label: t.label, how: t.how, file });
-    Object.assign(editors, t.versions());
+    Object.assign(editors, versions);
     log(`${name}: ok`);
   } catch (e) {
     log(`${name}: FAIL ${e.stack}`);

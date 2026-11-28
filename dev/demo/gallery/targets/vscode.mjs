@@ -11,18 +11,23 @@ export const label = 'VS Code';
 export const how = 'The R extension with r.plot.backend set to "httpgd": its plot viewer beside the editor, drawn by httpgd.';
 
 export function versions() {
-  const ext = fs.readdirSync('/opt/vscode-ext').find((d) => d.startsWith('reditorsupport.r-') && !d.includes('syntax'));
+  // installed as <publisher>.<name>-<version>
+  const ext = (id) => {
+    const dir = fs.readdirSync('/opt/vscode-ext').find((d) => d.startsWith(`${id}-`) && /^\d/.test(d.slice(id.length + 1)));
+    return readJson(`/opt/vscode-ext/${dir}/package.json`).version;
+  };
   return {
     'VS Code': sh('code --version --no-sandbox --user-data-dir /tmp/vscode-version').split('\n')[0],
-    'R extension (REditorSupport.r)': readJson(`/opt/vscode-ext/${ext}/package.json`).version,
+    'R extension (REditorSupport.r)': ext('reditorsupport.r'),
+    'R syntax extension (REditorSupport.r-syntax)': ext('reditorsupport.r-syntax'),
   };
 }
 
 export async function shoot(ctx) {
-  const { work, png } = ctx;
+  const { work } = ctx;
   const ws = path.join(work, 'project');
   writeFiles(ws, { 'plot.R': `library(ggplot2)\n\n${PLOT}\n` });
-  const { app, page } = await launch({
+  const page = await launch(ctx, {
     exe: '/usr/share/code/code',
     userData: path.join(work, 'user'),
     args: ['--extensions-dir=/opt/vscode-ext', ws, path.join(ws, 'plot.R')],
@@ -56,8 +61,6 @@ export async function shoot(ctx) {
       'r.sessionWatcher': true,
     },
   });
-  ctx.page = page;
-  ctx.close = () => app.close();
   const line = (text) => page.locator('.monaco-editor .view-line', { hasText: text });
   await line('geom_point').waitFor({ timeout: 60000 });
   log('editor shows plot.R');
@@ -97,7 +100,10 @@ export async function shoot(ctx) {
           return { area, size, points: svg.querySelectorAll('circle').length };
         })
         .catch(() => null);
-      if (state) return state.size[0] >= 300 && Math.abs(state.size[0] - state.area[0]) <= 2 && state.points > 200;
+      if (state) {
+        const fits = state.size.every((v, i) => Math.abs(v - state.area[i]) <= 2);
+        return state.size[0] >= 300 && state.size[1] >= 200 && fits && state.points > 200;
+      }
     }
     return false;
   }, 60000).catch((e) => {
@@ -107,6 +113,6 @@ export async function shoot(ctx) {
   await page.mouse.move(400, 400);
   await clearNotifications(page);
   await sleep(500);
-  await page.screenshot({ path: png });
+  await ctx.screenshot(page);
   return {};
 }

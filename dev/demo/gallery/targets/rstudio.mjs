@@ -17,7 +17,7 @@ export function versions() {
 const CODE = `library(httpgd)\nlibrary(ggplot2)\n\nhgd()\nhgd_view()\n\n${PLOT}\n`;
 
 export async function shoot(ctx) {
-  const { work, png } = ctx;
+  const { work } = ctx;
   const ws = path.join(work, 'project');
   const data = path.join(work, 'server');
   writeFiles(ws, {
@@ -30,7 +30,17 @@ export async function shoot(ctx) {
     'rsession.conf': `session-default-working-dir=${ws}\nsession-timeout-minutes=0\nsession-save-action-default=no\n`,
   });
   fs.mkdirSync(path.join(data, 'db'), { recursive: true });
-  writeFiles(path.join(os.homedir(), '.config', 'rstudio'), {
+  // RStudio's user config and state live in the work dir, not in the home.
+  const home = {
+    RSTUDIO_CONFIG_HOME: path.join(work, 'config', 'rstudio'),
+    XDG_CONFIG_HOME: path.join(work, 'config'),
+    XDG_DATA_HOME: path.join(work, 'data'),
+    XDG_CACHE_HOME: path.join(work, 'cache'),
+    // rserver keeps its session RPC key under $HOME/.cache regardless
+    HOME: path.join(work, 'home'),
+  };
+  fs.mkdirSync(home.HOME, { recursive: true });
+  writeFiles(home.RSTUDIO_CONFIG_HOME, {
     'rstudio-prefs.json': JSON.stringify(
       {
         editor_theme: 'Textmate (default)',
@@ -52,6 +62,7 @@ export async function shoot(ctx) {
 
   const port = await freePort();
   const server = serve(
+    ctx,
     '/usr/lib/rstudio-server/bin/rserver',
     [
       `--server-user=${os.userInfo().username}`,
@@ -66,11 +77,10 @@ export async function shoot(ctx) {
       `--rsession-config-file=${data}/rsession.conf`,
     ],
     // with auth-none, RStudio signs in $USER
-    { log: path.join(work, 'rserver.log'), cwd: ws, env: { USER: os.userInfo().username } },
+    { log: path.join(work, 'rserver.log'), cwd: ws, env: { USER: os.userInfo().username, ...home } },
   );
-  ctx.close = () => server.stop();
   const url = `http://127.0.0.1:${port}/`;
-  await reachable(url);
+  await reachable(server, url);
   const page = await openPage(ctx, url);
   const editor = page.locator('.ace_editor .ace_line', { hasText: 'geom_point' });
   await editor.waitFor({ timeout: 120000 });
@@ -83,6 +93,6 @@ export async function shoot(ctx) {
   await page.keyboard.press('Control+Enter');
   await page.keyboard.press('Control+End');
   await expectViewer('RStudio', () => page.frames());
-  await page.screenshot({ path: png });
+  await ctx.screenshot(page);
   return {};
 }

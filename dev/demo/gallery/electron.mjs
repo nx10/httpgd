@@ -6,7 +6,8 @@ import path from 'node:path';
 import { _electron } from 'playwright';
 import { WIDTH, HEIGHT, DPR, log, until, sleep } from './common.mjs';
 
-export async function launch({ exe, userData, args = [], settings, env = {} }) {
+// Starts the app; closing ctx closes it.
+export async function launch(ctx, { exe, userData, args = [], settings, env = {} }) {
   fs.mkdirSync(path.join(userData, 'User'), { recursive: true });
   fs.writeFileSync(path.join(userData, 'User', 'settings.json'), JSON.stringify(settings, null, 2));
   const app = await _electron.launch({
@@ -30,7 +31,14 @@ export async function launch({ exe, userData, args = [], settings, env = {} }) {
     env: { ...process.env, DONT_PROMPT_WSL_INSTALL: '1', ...env },
     timeout: 120000,
   });
+  ctx.close = () => app.close();
+  // A target that timed out meanwhile has already been closed.
+  if (ctx.signal.aborted) {
+    await app.close();
+    ctx.signal.throwIfAborted();
+  }
   const page = await app.firstWindow({ timeout: 120000 });
+  ctx.page = page;
   await page.waitForSelector('.monaco-workbench', { timeout: 120000 });
   await app.evaluate(
     ({ BrowserWindow }, [w, h]) => {
@@ -46,7 +54,7 @@ export async function launch({ exe, userData, args = [], settings, env = {} }) {
     return s[0] === WIDTH && s[1] === HEIGHT;
   });
   log('window up');
-  return { app, page };
+  return page;
 }
 
 // Runs a workbench command by its title in the command palette.

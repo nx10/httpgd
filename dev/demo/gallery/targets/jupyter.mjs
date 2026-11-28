@@ -1,6 +1,6 @@
-// JupyterLab with the R kernel (IRkernel). The first cell starts httpgd and
-// shows its viewer as an iframe output, which JupyterLab's "Create New View
-// for Output" puts in a panel beside the notebook.
+// JupyterLab with the R kernel (IRkernel). The cell starts httpgd and shows
+// its viewer as an iframe output, which JupyterLab's "Create New View for
+// Cell Output" puts in a panel beside the notebook.
 
 import path from 'node:path';
 import { PLOT, HEIGHT, log, until, writeFiles, freePort, expectViewer, sh } from '../common.mjs';
@@ -46,7 +46,7 @@ const NOTEBOOK = {
 };
 
 export async function shoot(ctx) {
-  const { work, png } = ctx;
+  const { work } = ctx;
   const ws = path.join(work, 'project');
   writeFiles(ws, { 'plot.ipynb': JSON.stringify(NOTEBOOK, null, 1) });
   const settings = path.join(work, 'settings');
@@ -57,6 +57,7 @@ export async function shoot(ctx) {
   });
   const port = await freePort();
   const server = serve(
+    ctx,
     '/opt/jupyter/bin/jupyter',
     [
       'lab',
@@ -73,8 +74,7 @@ export async function shoot(ctx) {
     ],
     { log: path.join(work, 'jupyter.log'), cwd: ws, env: { JUPYTERLAB_SETTINGS_DIR: settings, JUPYTERLAB_WORKSPACES_DIR: path.join(work, 'workspaces'), JUPYTER_CONFIG_DIR: path.join(work, 'config'), JUPYTER_RUNTIME_DIR: path.join(work, 'runtime') } },
   );
-  ctx.close = () => server.stop();
-  await reachable(`http://127.0.0.1:${port}/api`);
+  await reachable(server, `http://127.0.0.1:${port}/api`);
   const page = await openPage(ctx, `http://127.0.0.1:${port}/lab/tree/plot.ipynb?reset`);
   await page.locator('.jp-Notebook .jp-Cell').first().waitFor({ timeout: 60000 });
   const kernelIdle = async () => (await page.locator('.jp-Notebook-ExecutionIndicator[data-status="idle"]').count()) && !(await page.locator('.jp-Dialog').count());
@@ -116,6 +116,6 @@ export async function shoot(ctx) {
   await page.mouse.move(5, HEIGHT - 5);
   const frame = await view.locator('iframe').elementHandle().then((e) => e.contentFrame());
   await expectViewer('JupyterLab', () => [frame], { storedSize: true });
-  await page.screenshot({ path: png });
+  await ctx.screenshot(page);
   return {};
 }

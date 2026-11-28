@@ -22,10 +22,10 @@ export function versions() {
 const CODE = `library(httpgd)\nlibrary(ggplot2)\n\nhgd()\nhgd_view()\n\n${PLOT}\n`;
 
 export async function shoot(ctx) {
-  const { work, png } = ctx;
+  const { work } = ctx;
   const ws = path.join(work, 'project');
   writeFiles(ws, { 'plot.R': CODE });
-  const { app, page } = await launch({
+  const page = await launch(ctx, {
     exe: '/usr/share/positron/positron',
     userData: path.join(work, 'user'),
     args: [`--extensions-dir=${path.join(work, 'ext')}`, ws, path.join(ws, 'plot.R')],
@@ -47,8 +47,6 @@ export async function shoot(ctx) {
       'positron.r.interpreters.default': '/usr/local/bin/R',
     },
   });
-  ctx.page = page;
-  ctx.close = () => app.close();
   await page.locator('.monaco-editor .view-line', { hasText: 'geom_point' }).waitFor({ timeout: 60000 });
   log('editor shows plot.R');
   // R starts by itself for a folder with R files
@@ -69,6 +67,6 @@ export async function shoot(ctx) {
   await page.mouse.move(300, 600);
   await expectViewer('Positron', () => page.frames());
   await clearNotifications(page);
-  await page.screenshot({ path: png });
+  await ctx.screenshot(page);
   return {};
 }

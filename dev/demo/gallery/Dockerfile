@@ -2,10 +2,13 @@
 # fonts) plus an X server and the editors, at pinned versions. unigd and
 # httpgd are built from source at run time, as for the demo. Build and run
 # it with shoot-docker.sh, which builds the demo image first.
-FROM httpgd-demo
+# Built for linux/amd64 (the editors are x64 builds), also on arm64 hosts.
+ARG BASE=httpgd-demo
+FROM ${BASE}
 
 ARG VSCODE_VERSION=1.148.0
 ARG VSCODE_R_VERSION=3.4.0
+ARG VSCODE_R_SYNTAX_VERSION=0.1.5
 ARG POSITRON_VERSION=2026.11.1-4
 ARG RSTUDIO_VERSION=2026.11.1+204
 ARG UV_VERSION=0.13.9

@@ -7,6 +7,9 @@
 # source checkout to build against it; by default ../unigd next to this
 # repository is used if it exists, else unigd from GitHub.
 set -eu
+# Absolute host path for docker; Git Bash maps some paths (its /tmp) to
+# places docker can not see, pwd -W gives the Windows path.
+abs() { (cd "$1" && { pwd -W 2>/dev/null || pwd; }); }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 if [ -n "${UNIGD:-}" ] && [ ! -d "$UNIGD" ]; then
@@ -17,8 +20,8 @@ unigd=${UNIGD:-$repo/../unigd}
 
 docker build -t httpgd-demo "$here"
 mkdir -p "$here/out"
-set -- -v "$repo:/src/httpgd:ro" -v "$here/out:/out" httpgd-demo "$@"
-[ -d "$unigd" ] && set -- -v "$(cd "$unigd" && pwd):/src/unigd:ro" "$@"
+set -- -v "$(abs "$repo"):/src/httpgd:ro" -v "$(abs "$here/out"):/out" httpgd-demo "$@"
+[ -d "$unigd" ] && set -- -v "$(abs "$unigd"):/src/unigd:ro" "$@"
 # Output files belong to the caller on Linux hosts.
 [ "$(uname -s)" = Linux ] && set -- --user "$(id -u):$(id -g)" "$@"
 # Git Bash on Windows would rewrite the container paths.

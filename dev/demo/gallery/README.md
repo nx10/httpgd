@@ -18,6 +18,8 @@ This builds the demo image (`dev/demo`) and the gallery image on top of it, inst
 
 unigd comes from `$UNIGD` if set, else from `../unigd` next to this repository, else from GitHub. httpgd needs a recent unigd, so an outdated checkout fails the build. `--targets vscode,rstudio` takes only some screenshots. The container uses no host ports: every server listens on a free port inside it.
 
+The images and the container are `linux/amd64`, because the editors are x64 builds. On arm64 hosts (Apple silicon, Arm Linux) Docker runs them emulated, which is slower. The gallery builds the demo image for amd64 under its own tag, `httpgd-demo:amd64`, so an arm64 host keeps its native `httpgd-demo`.
+
 The images are not committed. Upload them where they are used, as with the demo GIF.
 
 ## Editors
