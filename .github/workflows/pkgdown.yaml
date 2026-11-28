@@ -14,9 +14,10 @@ name: pkgdown
 permissions:
   contents: read
 
+# Superseded PR builds are cancelled; other builds always run.
 concurrency:
-  group: pkgdown-${{ github.event_name != 'pull_request' || github.run_id }}
-  cancel-in-progress: true
+  group: pkgdown-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   pkgdown:
@@ -53,6 +54,10 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: pkgdown
     runs-on: ubuntu-latest
+    # Deploys queue and never cancel a running one.
+    concurrency:
+      group: pkgdown-deploy
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write
