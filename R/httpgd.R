@@ -47,10 +47,12 @@
 #' @param title Document title shown in the browser tab of connected web
 #'   clients. Useful to tell multiple R processes apart. Can be changed later
 #'   with [hgd_title()].
-#' @param web_fonts Web fonts to use in the SVG output, so that clients do not
-#'   need the fonts installed (see [unigd::ugd()]). The web client shows plots
-#'   as images, which only use fonts embedded in the SVG. See the "Fonts"
-#'   section of `vignette("b04_remote-access")`.
+#' @param web_fonts Web fonts to use in the SVG output (`svg` and `svgz`, not
+#'   the portable `svgp` and `svgzp`), so that clients do not need the fonts
+#'   installed (see [unigd::ugd()]). The web client shows plots as images,
+#'   which only use fonts embedded in the SVG, not fonts from URLs. Embedded
+#'   fonts are sent with every plot response, resize and thumbnail. See the
+#'   "Fonts" section of `vignette("b04_remote-access")`.
 #'
 #' @return No return value, called to initialize graphics device.
 #'

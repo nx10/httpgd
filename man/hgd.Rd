@@ -75,10 +75,12 @@ on device start and reset every time the plots are cleared (see
 clients. Useful to tell multiple R processes apart. Can be changed later
 with \code{\link[=hgd_title]{hgd_title()}}.}
 
-\item{web_fonts}{Web fonts to use in the SVG output, so that clients do not
-need the fonts installed (see \code{\link[unigd:ugd]{unigd::ugd()}}). The web client shows plots
-as images, which only use fonts embedded in the SVG. See the "Fonts"
-section of \code{vignette("b04_remote-access")}.}
+\item{web_fonts}{Web fonts to use in the SVG output (\code{svg} and \code{svgz}, not
+the portable \code{svgp} and \code{svgzp}), so that clients do not need the fonts
+installed (see \code{\link[unigd:ugd]{unigd::ugd()}}). The web client shows plots as images,
+which only use fonts embedded in the SVG, not fonts from URLs. Embedded
+fonts are sent with every plot response, resize and thumbnail. See the
+"Fonts" section of \code{vignette("b04_remote-access")}.}
 }
 \value{
 No return value, called to initialize graphics device.

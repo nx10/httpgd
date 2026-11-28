@@ -178,4 +178,8 @@ hgd(web_fonts = systemfonts::fonts_as_import(
 ))
 ```
 
-This makes every plot larger by about the size of the font files (a third more, as they are base64 encoded), so it suits connections that are fast enough for that. Fonts from URLs, such as Google Fonts, apply to plots that are opened as documents or inlined into a page, for example an SVG downloaded from the viewer, but not to the viewer itself. Alternatively, install the fonts that the plots use (see `systemfonts::font_info("sans")`) on the computer that runs the browser.
+If `system_fonts` maps `sans` to another family, embed that family instead. If the plots use italic text, add the italic faces with `italic = TRUE` (e.g. `italic = c(FALSE, FALSE, TRUE, TRUE)` with each family and weight given twice).
+
+Embedded fonts are not cached separately: they are part of every plot the server sends, so every `/plot` response, every resize of the viewer and every thumbnail carries the font files, a third larger than the files as they are base64 encoded. Regular and bold Arial add about 2.7 MB to each of them. Use this only where the connection to the server is fast enough for that.
+
+Only SVG plots (`svg` and `svgz`) carry the fonts. Portable SVG exports (`svgp` and `svgzp`) have none. Fonts from URLs, such as Google Fonts, apply to plots that are opened as documents or inlined into a page, for example an SVG downloaded from the viewer, but not to the viewer itself. Alternatively, install the fonts that the plots use (see `systemfonts::font_info("sans")`) on the computer that runs the browser.
