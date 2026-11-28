@@ -207,6 +207,36 @@ test_that("Plot size and zoom are validated", {
   expect_equal(bad, rep(400, length(bad)))
 })
 
+test_that("A plot R can not replay comes at its stored size, uncached", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE, width = 720, height = 576)
+  on.exit(dev.off())
+  get <- function() {
+    res <- fetch_get(hgd_url("plot",
+      width = 400, height = 300,
+      download = "p.svg"
+    ))
+    list(
+      status = httr::status_code(res),
+      cache = httr::headers(res)[["cache-control"]],
+      body = httr::content(res, "text", encoding = "UTF-8")
+    )
+  }
+  dev.control("inhibit")
+  plot(1:10)
+  inhibited <- get()
+  dev.control("enable")
+  plot(1:10)
+  replayed <- get()
+  expect_equal(inhibited$status, 200)
+  expect_match(inhibited$body, 'width="720.00"', fixed = TRUE)
+  expect_equal(inhibited$cache, "no-store")
+  expect_equal(replayed$status, 200)
+  expect_match(replayed$body, 'width="400.00"', fixed = TRUE)
+  expect_null(replayed$cache)
+})
+
 test_that("Port in use is an error and the running server keeps working", {
   skip_on_cran()
   skip_if_no_server_deps()

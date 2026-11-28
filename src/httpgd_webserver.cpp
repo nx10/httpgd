@@ -114,6 +114,21 @@ inline std::experimental::optional<UNIGD_PLOT_ID> req_find_id(
   return re;
 }
 
+// The newest plot's id, so that a request renders and probes the same plot.
+inline std::experimental::optional<UNIGD_PLOT_ID> newest_id(unigd_api_v1* api,
+                                                            UNIGD_HANDLE ugd_handle)
+{
+  std::experimental::optional<UNIGD_PLOT_ID> re = std::experimental::nullopt;
+  unigd_find_results qr;
+  const auto handle = api->device_plots_find(ugd_handle, -1, 1, &qr);
+  if (qr.size > 0)
+  {
+    re = qr.ids[0];
+  }
+  api->device_plots_find_destroy(handle);
+  return re;
+}
+
 // A single file name in the www directory: [A-Za-z0-9._-], no leading dot.
 // Rejects separators, "..", drive letters and absolute paths.
 bool is_static_file_name(const std::string& name)
@@ -352,12 +367,7 @@ void WebServer::TokenGuard::after_handle(crow::request& req, crow::response& res
 }
 
 WebServer::WebServer(const HttpgdServerConfig& t_conf)
-    : m_api(ugd::api)
-    , m_api_revision(ugd::api_revision)
-    , m_conf(t_conf)
-    , m_app()
-    , m_mtx_update_subs()
-    , m_update_subs()
+    : m_api(ugd::api), m_conf(t_conf), m_app(), m_mtx_update_subs(), m_update_subs()
 {
   // Crow's log handler is global: install one that outlives every server,
   // once, before any server thread logs.
@@ -647,14 +657,6 @@ void WebServer::setup()
               res.end();
               return;
             }
-            // Without the *_wait calls the old calls run here, as before.
-            if (m_api_revision < 1)
-            {
-              res = remove_response(call->handle(), req.url_params);
-              call.reset();
-              res.end();
-              return;
-            }
             if (!defer(req, res, [this, call, params = req.url_params]()
                        { return remove_response(call->handle(), params); }))
             {
@@ -671,13 +673,6 @@ void WebServer::setup()
             if (!*call)
             {
               res = crow::response(crow::status::SERVICE_UNAVAILABLE);
-              res.end();
-              return;
-            }
-            if (m_api_revision < 1)
-            {
-              res = clear_response(call->handle());
-              call.reset();
               res.end();
               return;
             }
@@ -788,18 +783,23 @@ crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
     width = -1;
     height = -1;
   }
-  const auto p_found = req_find_id(m_api, t_handle, t_params);
+  if (!m_api)
+  {
+    return crow::response(crow::status::NOT_FOUND);
+  }
+  auto p_found = req_find_id(m_api, t_handle, t_params);
   // No id or index selects the last plot; a given one must match
   if (!p_found && (t_params.get("id") || t_params.get("index")))
   {
     return crow::response(crow::status::NOT_FOUND);
   }
-  const auto p_id = p_found.value_or(-1);
-  const auto p_renderer = param_to<std::string>(t_params.get("renderer")).value_or("svg");
-  if (!m_api)
+  if (!p_found)
   {
-    return crow::response(crow::status::NOT_FOUND);
+    p_found = newest_id(m_api, t_handle);
   }
+  // No plot at all: unigd answers 404.
+  const UNIGD_PLOT_ID p_id = p_found.value_or(-1);
+  const auto p_renderer = param_to<std::string>(t_params.get("renderer")).value_or("svg");
 
   unigd_renderer_info rinfo;
   auto rinfo_handle = m_api->renderers_find(p_renderer.c_str(), &rinfo);
@@ -810,22 +810,13 @@ crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
 
   unigd_render_access render;
   UNIGD_CALL_STATUS status = UNIGD_CALL_FAILED;
-  UNIGD_RENDER_HANDLE render_handle;
-  if (m_api_revision >= 1)
-  {
-    render_handle =
-        m_api->device_render_create_wait(t_handle, p_renderer.c_str(), p_id,
-                                         {width, height, zoom}, &render, t_wait, &status);
-  }
-  else
-  {
-    render_handle = m_api->device_render_create(t_handle, p_renderer.c_str(), p_id,
-                                                {width, height, zoom}, &render);
-    status = render_handle ? UNIGD_CALL_OK : UNIGD_CALL_FAILED;
-  }
+  const auto render_handle =
+      m_api->device_render_create_wait(t_handle, p_renderer.c_str(), p_id,
+                                       {width, height, zoom}, &render, t_wait, &status);
   const bool busy = status == UNIGD_CALL_BUSY;
-  // Busy without a wait: the caller retries with one, off this thread.
-  // Exports must have the requested size: no stored-size fallback.
+  // Busy without a wait: the caller retries with one, off this thread. R
+  // did not start the re-render in time: exports get 503 (asking again later
+  // helps) instead of the stored size.
   if (!render_handle || (busy && (t_wait == 0 || p_download)))
   {
     m_api->device_render_destroy(render_handle);
@@ -842,10 +833,23 @@ crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
   m_api->device_render_destroy(render_handle);
   m_api->renderers_find_destroy(rinfo_handle);
 
-  if (busy || t_stored_size)
+  // R can not replay a plot with the display list inhibited, nor one it is
+  // drawing on: unigd renders those at their stored size, also for exports.
+  // Asking again without waiting, with the cheap meta renderer, tells (racy:
+  // another request may replay the page to this size meanwhile).
+  bool stored_size = busy || t_stored_size;
+  if (!stored_size && (p_width || p_height))
   {
-    // The stored plot at its stored size. unigd notifies clients (new upid)
-    // once R is available, so they ask again.
+    unigd_render_access probe;
+    UNIGD_CALL_STATUS probe_status = UNIGD_CALL_FAILED;
+    m_api->device_render_destroy(m_api->device_render_create_wait(
+        t_handle, "meta", p_id, {width, height, zoom}, &probe, 0, &probe_status));
+    stored_size = probe_status == UNIGD_CALL_BUSY;
+  }
+  if (stored_size)
+  {
+    // Not the requested size, so not cached. When R was busy or drawing,
+    // unigd notifies clients (new upid) once it is done, so they ask again.
     res.add_header("Cache-Control", "no-store");
   }
   if (p_download)
@@ -863,11 +867,7 @@ crow::response WebServer::remove_response(UNIGD_HANDLE t_handle,
   {
     return crow::response(crow::status::NOT_FOUND);
   }
-  const auto status =
-      m_api_revision >= 1
-          ? m_api->device_plots_remove_wait(t_handle, *p_id, R_WAIT_MS)
-          : (m_api->device_plots_remove(t_handle, *p_id) ? UNIGD_CALL_OK
-                                                         : UNIGD_CALL_FAILED);
+  const auto status = m_api->device_plots_remove_wait(t_handle, *p_id, R_WAIT_MS);
   if (status == UNIGD_CALL_OK)
   {
     return crow::response(state_json(m_api->device_state(t_handle)));
@@ -882,10 +882,7 @@ crow::response WebServer::clear_response(UNIGD_HANDLE t_handle)
   {
     return crow::response(crow::status::INTERNAL_SERVER_ERROR);
   }
-  const auto status =
-      m_api_revision >= 1
-          ? m_api->device_plots_clear_wait(t_handle, R_WAIT_MS)
-          : (m_api->device_plots_clear(t_handle) ? UNIGD_CALL_OK : UNIGD_CALL_FAILED);
+  const auto status = m_api->device_plots_clear_wait(t_handle, R_WAIT_MS);
   if (status == UNIGD_CALL_OK)
   {
     return crow::response(state_json(m_api->device_state(t_handle)));

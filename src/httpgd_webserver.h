@@ -138,9 +138,9 @@ class WebServer
   std::string title();
 
  private:
+  // unigd >= 0.2.0.9002 (DESCRIPTION), so API revision 1 with the *_wait
+  // calls: R does not load httpgd with an older unigd.
   unigd_api_v1* m_api = nullptr;
-  // 0: unigd without the *_wait calls; everything runs as before.
-  int m_api_revision = 0;
   // Set after device_attach() returns; handlers may run before that.
   std::atomic<UNIGD_HANDLE> m_ugd_handle{nullptr};
   unigd_graphics_client m_client;

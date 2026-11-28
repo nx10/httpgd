@@ -11,7 +11,6 @@ namespace ugd
 {
 unigd_api_v1* api = nullptr;
 UNIGD_CLIENT_ID httpgd_client_id = 0;
-int api_revision = 0;
 
 namespace
 {
@@ -51,5 +50,4 @@ unigd_api_guard api_guard;
 {
   httpgd::ugd::api_guard.create();
   httpgd::ugd::httpgd_client_id = httpgd::ugd::api->register_client_id();
-  httpgd::ugd::api_revision = unigd_api_v1_revision(httpgd::ugd::api);
 }
