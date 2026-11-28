@@ -109,14 +109,18 @@
     `dev.off()`, which joins them, hung. While a response is written the
     parser stops after its request (`response_pending()`); the rest of the
     read is parsed once the write has finished, so keep-alive and pipelining
-    work as before. Static files are read into the body and written the same
-    way.
+    work as before. `Connection::res_stream_threshold_` is removed, so
+    `App::stream_threshold()` has no effect. Static files are read into the
+    body in `complete_request()`, before the head is built: a file that can
+    not be read is answered with 500, and one whose size is not the
+    `Content-Length` from `stat` closes the connection after the response.
 
 13. **http_connection.h `handle_url()`, `handle()`** - OPTIONS requests (CORS
     preflights), which the router answers in `handle_url()`, are completed
     once the whole request is parsed, in `handle()`, instead of stopping the
     parser and closing the connection, so keep-alive works for cross-origin
-    clients.
+    clients. The preflight is checked before the WebSocket upgrade branch,
+    so an OPTIONS request with an `Upgrade` header is answered too.
 
 14. **http_connection.h `handle_header()`** - `Expect: 100-continue` gets no
     `100 Continue`: it was a synchronous write, and no httpgd route takes a
@@ -124,6 +128,9 @@
 
 15. **http_response.h `end()`** - for a HEAD request of a static file, keeps
     the file's `Content-Length` instead of setting it to 0 (the empty body).
+    **http_connection.h `prepare_buffers()`, `write_response()`** - HEAD
+    responses get no default error body (4xx and 5xx), and no body bytes are
+    written for HEAD, so pipelined requests stay in sync.
 
 httpgd also builds Crow with `CROW_DISABLE_STATIC_DIR` (`src/Makevars*`), which
 removes the built-in `/static/<path>` route serving `static/` of the working

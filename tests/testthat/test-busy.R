@@ -316,3 +316,37 @@ test_that("a HEAD request for a static file has the file's length", {
   expect_match(res$status, "200", fixed = TRUE)
   expect_match(res$body, "upid", fixed = TRUE)
 })
+
+test_that("a HEAD request with an error response sends no body", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = "abc123", silent = TRUE)
+  on.exit(dev.off())
+  port <- hgd_details()$port
+  host <- sprintf("Host: 127.0.0.1:%d", port)
+  con <- raw_connect(port, timeout = 10)
+  on.exit(close(con), add = TRUE, after = FALSE)
+  # Unauthorized, then a request that may have the state.
+  writeBin(charToRaw(paste0(
+    raw_request("/state", host, "HEAD"),
+    raw_request("/state", c(host, "X-HTTPGD-TOKEN: abc123"))
+  )), con)
+  first <- http_read_response(con)
+  expect_match(first$status, "401", fixed = TRUE)
+  second <- http_read_response(con)
+  expect_match(second$status, "200", fixed = TRUE)
+  expect_match(second$body, "upid", fixed = TRUE)
+})
+
+test_that("a CORS preflight with an Upgrade header is answered", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, cors = TRUE, silent = TRUE)
+  on.exit(dev.off())
+  res <- raw_http_get(hgd_details()$port, "/state", c(
+    "Origin: http://example.com",
+    "Access-Control-Request-Method: GET",
+    "Upgrade: websocket"
+  ), method = "OPTIONS")
+  expect_true(res$status %in% c(200L, 204L))
+})

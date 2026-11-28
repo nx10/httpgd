@@ -68,7 +68,6 @@ namespace crow
           middlewares_(middlewares),
           get_cached_date_str(get_cached_date_str_f),
           task_timer_(task_timer),
-          res_stream_threshold_(handler->stream_threshold()),
           queue_length_(queue_length)
         {
 #ifdef CROW_ENABLE_DEBUG
@@ -170,7 +169,7 @@ namespace crow
                     is_invalid_request = true;
                     res = response(400);
                 }
-                else if (req_.upgrade)
+                else if (req_.upgrade && !initial) // httpgd patch: preflight first
                 {
                     // h2 or h2c headers
                     if (req_.get_header_value("upgrade").find("h2")==0)
@@ -317,6 +316,31 @@ namespace crow
             }
 #endif
 
+            // httpgd patch: a static file is read here, before the head is
+            // built. It goes out as the body; one that can not be read is a
+            // 500, and one whose size is not the Content-Length (from stat)
+            // closes the connection after the response.
+            if (res.is_static_type() && req_.method != HTTPMethod::Head)
+            {
+                std::ifstream is(res.file_info.path.c_str(), std::ios::in | std::ios::binary);
+                std::string content{std::istreambuf_iterator<char>(is), std::istreambuf_iterator<char>()};
+                if (!is.is_open() || is.bad())
+                {
+                    res.clear();
+                    res.code = 500;
+                }
+                else
+                {
+                    if (content.size() != static_cast<std::size_t>(res.file_info.statbuf.st_size))
+                    {
+                        close_connection_ = true;
+                        add_keep_alive_ = false;
+                        res.set_header("connection", "close");
+                    }
+                    res.body = std::move(content);
+                }
+            }
+
             prepare_buffers();
             write_response(deferred);
         }
@@ -334,14 +358,10 @@ namespace crow
                 deferred_token_.reset();
                 return;
             }
-            if (!res.is_static_type())
+            res_body_copy_.swap(res.body);
+            if (req_.method == HTTPMethod::Head)
             {
-                res_body_copy_.swap(res.body);
-            }
-            else if (res.file_info.statResult == 0 && !res.skip_body)
-            {
-                std::ifstream is(res.file_info.path.c_str(), std::ios::in | std::ios::binary);
-                res_body_copy_.assign(std::istreambuf_iterator<char>(is), std::istreambuf_iterator<char>());
+                res_body_copy_.clear();
             }
             buffers_.emplace_back(res_body_copy_.data(), res_body_copy_.size());
             // The write deadline is restarted whenever a part has been
@@ -547,7 +567,8 @@ namespace crow
             auto& status = statusCodes.find(res.code)->second;
             buffers_.emplace_back(status.data(), status.size());
 
-            if (res.code >= 400 && res.body.empty())
+            // httpgd patch: no default error body for HEAD (Content-Length 0).
+            if (res.code >= 400 && res.body.empty() && req_.method != HTTPMethod::Head)
                 res.body = statusCodes[res.code].substr(9);
 
             for (auto& kv : res.headers)
@@ -658,8 +679,6 @@ namespace crow
 
         std::function<std::string()>& get_cached_date_str;
         detail::task_timer& task_timer_;
-
-        size_t res_stream_threshold_;
 
         std::atomic<unsigned int>& queue_length_;
     };
