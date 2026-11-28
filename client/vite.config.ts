@@ -14,7 +14,7 @@ export default defineConfig({
   build: {
     outDir: "../inst/www",
     emptyOutDir: true,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         entryFileNames: "bundle.js",
         chunkFileNames: "[name].js",
