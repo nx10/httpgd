@@ -44,3 +44,7 @@ node encode.mjs --out out --fps 20 --dither none --stats full
 - Every step waits for what it causes (the plot loaded at the new size, the page counter, the dialog, the download) and fails the run with a message if that does not happen. If the viewer changes, the locators in `storyboard.mjs` and `record.mjs` are the places to update.
 
 `out/` holds the GIF, the frames, `frames.json` and R's `session.log`.
+
+## Editor gallery
+
+`gallery/` builds on this image to take screenshots of httpgd in VS Code, Positron, RStudio and JupyterLab; see `gallery/README.md`.
