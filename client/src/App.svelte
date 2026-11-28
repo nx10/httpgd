@@ -162,7 +162,7 @@
       { key: "=", action: () => plotsStore.zoomIn() },
       { key: "-", action: () => plotsStore.zoomOut() },
       { key: "0", action: () => plotsStore.zoomReset() },
-      { code: "KeyD", altKey: true, action: handleClear },
+      { key: "d", code: "KeyD", altKey: true, action: handleClear },
       { key: "d", action: handleRemove },
       { key: "Delete", action: handleRemove },
       { key: "s", action: handleDownloadSVG },

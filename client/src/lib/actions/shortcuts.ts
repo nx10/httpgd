@@ -1,11 +1,14 @@
 export interface Shortcut {
-  // Matched against KeyboardEvent.key, or .code when set. Use code for Alt
-  // shortcuts: on macOS Option changes the produced character.
-  key?: string;
+  key: string;
+  // Physical key, used only when the pressed key does not produce a plain
+  // letter: macOS Option turns Alt+D into a symbol. Layouts that put the
+  // letter elsewhere still match by key.
   code?: string;
   altKey?: boolean;
   action: () => void;
 }
+
+const PLAIN_LETTER = /^[a-z]$/i;
 
 export function matchShortcut(
   e: Pick<KeyboardEvent, "key" | "code" | "altKey" | "ctrlKey" | "metaKey">,
@@ -15,7 +18,10 @@ export function matchShortcut(
   if (e.ctrlKey || e.metaKey) return undefined;
   return shortcuts.find(
     (s) =>
-      (s.code !== undefined ? e.code === s.code : e.key === s.key) &&
+      (e.key === s.key ||
+        (s.code !== undefined &&
+          !PLAIN_LETTER.test(e.key) &&
+          e.code === s.code)) &&
       !!s.altKey === e.altKey,
   );
 }
