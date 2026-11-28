@@ -112,7 +112,9 @@
 </script>
 
 <Dialog.Root open={uiStore.exportDialogOpen} onOpenChange={handleOpenChange}>
-  <Dialog.Content class="flex max-h-[85vh] max-w-[85vw] flex-col">
+  <Dialog.Content
+    class="max-h-[85vh] max-w-[85vw] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(4rem,1fr)_auto] overflow-y-auto sm:max-w-[min(85vw,64rem)]"
+  >
     <Dialog.Header>
       <Dialog.Title>Export Plot</Dialog.Title>
       {#if !hasPlot}
@@ -120,56 +122,65 @@
       {/if}
     </Dialog.Header>
 
-    <div class="flex flex-1 items-center justify-center overflow-hidden py-4">
+    <div class="flex min-h-0 items-center justify-center">
       {#if hasPlot && previewUrl}
         <img
           src={previewUrl}
           alt="Export preview"
           class="max-h-full max-w-full rounded border bg-muted object-contain shadow-sm"
         />
+      {:else if hasPlot}
+        <p class="text-muted-foreground">Invalid size.</p>
       {:else}
         <p class="text-muted-foreground">No plot selected.</p>
       {/if}
     </div>
 
     <div class="flex flex-wrap items-center justify-between gap-4">
-      <div class="flex items-center gap-2">
-        <span class="text-sm text-muted-foreground">Size:</span>
-        <input
-          type="number"
-          min={MIN_SIZE}
-          max={MAX_SIZE}
-          bind:value={inputWidth}
-          disabled={!hasPlot}
-          class="h-9 w-20 rounded-md border bg-background px-3 text-sm {validWidth &&
-          validArea
-            ? ''
-            : 'border-destructive bg-destructive/10'}"
-        />
-        <span class="text-muted-foreground">&times;</span>
-        <input
-          type="number"
-          min={MIN_SIZE}
-          max={MAX_SIZE}
-          bind:value={inputHeight}
-          disabled={!hasPlot}
-          class="h-9 w-20 rounded-md border bg-background px-3 text-sm {validHeight &&
-          validArea
-            ? ''
-            : 'border-destructive bg-destructive/10'}"
-        />
-        <span class="text-muted-foreground">~</span>
-        <input
-          type="number"
-          min={MIN_ZOOM}
-          max={MAX_ZOOM}
-          bind:value={inputZoom}
-          disabled={!hasPlot}
-          class="h-9 w-20 rounded-md border bg-background px-3 text-sm {validZoom
-            ? ''
-            : 'border-destructive bg-destructive/10'}"
-        />
-        <span class="text-sm text-muted-foreground">%</span>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-sm text-muted-foreground">Size:</span>
+          <input
+            type="number"
+            min={MIN_SIZE}
+            max={MAX_SIZE}
+            bind:value={inputWidth}
+            aria-label="Width in pixels"
+            disabled={!hasPlot}
+            class="h-9 w-20 rounded-md border bg-background px-3 text-sm {validWidth &&
+            validArea
+              ? ''
+              : 'border-destructive bg-destructive/10'}"
+          />
+          <span class="text-muted-foreground">&times;</span>
+          <input
+            type="number"
+            min={MIN_SIZE}
+            max={MAX_SIZE}
+            bind:value={inputHeight}
+            aria-label="Height in pixels"
+            disabled={!hasPlot}
+            class="h-9 w-20 rounded-md border bg-background px-3 text-sm {validHeight &&
+            validArea
+              ? ''
+              : 'border-destructive bg-destructive/10'}"
+          />
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-muted-foreground">~</span>
+          <input
+            type="number"
+            min={MIN_ZOOM}
+            max={MAX_ZOOM}
+            bind:value={inputZoom}
+            aria-label="Zoom in percent"
+            disabled={!hasPlot}
+            class="h-9 w-20 rounded-md border bg-background px-3 text-sm {validZoom
+              ? ''
+              : 'border-destructive bg-destructive/10'}"
+          />
+          <span class="text-sm text-muted-foreground">%</span>
+        </div>
       </div>
       {#if !validArea}
         <p class="w-full text-sm text-destructive">
@@ -177,9 +188,10 @@
         </p>
       {/if}
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <select
           bind:value={selectedFormat}
+          aria-label="Format"
           disabled={!hasPlot}
           class="h-9 rounded-md border bg-background px-3 text-sm text-foreground"
         >
