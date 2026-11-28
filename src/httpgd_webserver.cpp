@@ -170,32 +170,7 @@ std::string content_disposition(const std::string& name)
   return value;
 }
 
-std::mutex& deferred_mutex()
-{
-  static std::mutex m;
-  return m;
-}
-
-std::vector<std::pair<unigd_api_v1*, UNIGD_HANDLE>>& deferred_handles()
-{
-  static std::vector<std::pair<unigd_api_v1*, UNIGD_HANDLE>> v;
-  return v;
-}
-
 }  // namespace
-
-void release_deferred_handles()
-{
-  std::vector<std::pair<unigd_api_v1*, UNIGD_HANDLE>> handles;
-  {
-    std::lock_guard<std::mutex> _(deferred_mutex());
-    handles.swap(deferred_handles());
-  }
-  for (const auto& h : handles)
-  {
-    h.first->device_destroy(h.second);
-  }
-}
 
 void HttpgdLogHandler::log(std::string message, crow::LogLevel level)
 {
@@ -283,7 +258,7 @@ void WebServer::TokenGuard::after_handle(crow::request& req, crow::response& res
 }
 
 WebServer::WebServer(const HttpgdServerConfig& t_conf)
-    : m_conf(t_conf), m_app(), m_mtx_update_subs(), m_update_subs()
+    : m_api(ugd::api), m_conf(t_conf), m_app(), m_mtx_update_subs(), m_update_subs()
 {
   // Crow's log handler is global: install one that outlives every server,
   // once, before any server thread logs.
@@ -313,16 +288,31 @@ WebServer::WebServer(const HttpgdServerConfig& t_conf)
   };
 }
 
+bool WebServer::start()
+{
+  m_server_thread = std::thread(&WebServer::run, this);
+  m_running = wait_for_start();
+  return m_running;
+}
+
 bool WebServer::attach(int devnum)
 {
-  if (m_api == nullptr)
+  const auto handle =
+      m_api->device_attach(devnum, &m_client, ugd::httpgd_client_id, this);
   {
-    m_api = ugd::api;
+    std::lock_guard<std::mutex> _(m_mtx_calls);
+    m_ugd_handle = handle;
   }
+  return handle != nullptr;
+}
 
-  m_ugd_handle = m_api->device_attach(devnum, &m_client, ugd::httpgd_client_id, this);
-
-  return m_ugd_handle != nullptr;
+void WebServer::shutdown()
+{
+  stop_server();
+  if (m_server_thread.joinable())
+  {
+    m_server_thread.join();
+  }
 }
 
 std::string WebServer::status_info()
@@ -362,15 +352,14 @@ crow::json::wvalue WebServer::state_json(const unigd_device_state& state)
 
 unsigned short WebServer::port()
 {
-  m_app.wait_for_server_start();
-  return m_app.port();
+  // Attached servers have started already (see start()).
+  return m_running ? m_app.port() : 0;
 }
 
 void WebServer::device_start()
 {
-  m_server_thread = std::thread(&WebServer::run, this);
-  // Report bind failures from hgd() instead of returning a dead server.
-  m_running = wait_for_start();
+  // The server is started before attaching, so bind failures are reported
+  // without leaving a client attached to the device.
 }
 
 void WebServer::setup()
@@ -417,7 +406,7 @@ void WebServer::setup()
             }
             if (m_api)
             {
-              const auto state = m_api->device_state(m_ugd_handle);
+              const auto state = m_api->device_state(call.handle());
               return crow::response(state_json(state));
             }
             return crow::response(crow::status::NOT_FOUND);
@@ -468,7 +457,7 @@ void WebServer::setup()
             {
               UNIGD_FIND_HANDLE find_handle;
               unigd_find_results qr;
-              find_handle = m_api->device_plots_find(m_ugd_handle, p_index.value_or(0),
+              find_handle = m_api->device_plots_find(call.handle(), p_index.value_or(0),
                                                      p_limit.value_or(0), &qr);
 
               std::vector<crow::json::wvalue> plot_list;
@@ -526,7 +515,7 @@ void WebServer::setup()
               width = p_width.value_or(-1);
               height = p_height.value_or(-1);
             }
-            const auto p_found = req_find_id(m_api, m_ugd_handle, req);
+            const auto p_found = req_find_id(m_api, call.handle(), req);
             // No id or index selects the last plot; a given one must match
             if (!p_found && (req.url_params.get("id") || req.url_params.get("index")))
             {
@@ -547,8 +536,9 @@ void WebServer::setup()
               }
 
               unigd_render_access render;
-              auto render_handle = m_api->device_render_create(
-                  m_ugd_handle, p_renderer.c_str(), p_id, {width, height, zoom}, &render);
+              auto render_handle =
+                  m_api->device_render_create(call.handle(), p_renderer.c_str(), p_id,
+                                              {width, height, zoom}, &render);
 
               if (!render_handle)
               {
@@ -589,16 +579,16 @@ void WebServer::setup()
             {
               return crow::response(crow::status::SERVICE_UNAVAILABLE);
             }
-            const auto p_id = req_find_id(m_api, m_ugd_handle, req);
+            const auto p_id = req_find_id(m_api, call.handle(), req);
             if (!p_id)
             {
               return crow::response(crow::status::NOT_FOUND);
             }
             if (m_api)
             {
-              if (m_api->device_plots_remove(m_ugd_handle, *p_id))
+              if (m_api->device_plots_remove(call.handle(), *p_id))
               {
-                const auto state = m_api->device_state(m_ugd_handle);
+                const auto state = m_api->device_state(call.handle());
                 return crow::response(state_json(state));
               }
             }
@@ -618,9 +608,9 @@ void WebServer::setup()
             {
               return crow::response(crow::status::INTERNAL_SERVER_ERROR);
             }
-            if (m_api->device_plots_clear(m_ugd_handle))
+            if (m_api->device_plots_clear(call.handle()))
             {
-              const auto state = m_api->device_state(m_ugd_handle);
+              const auto state = m_api->device_state(call.handle());
               return crow::response(state_json(state));
             }
             return crow::response(crow::status::NOT_FOUND);
@@ -722,11 +712,6 @@ std::string WebServer::start_error()
   return m_start_error.empty() ? "unknown error" : m_start_error;
 }
 
-bool WebServer::running() const
-{
-  return m_running;
-}
-
 bool WebServer::wait_for_start()
 {
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -763,62 +748,52 @@ void WebServer::stop_server()
 
 WebServer::DeviceCall::DeviceCall(WebServer& t_server) : m_server(t_server)
 {
-  // Count first, then check: device_close() sets the flag, then reads the count.
-  ++m_server.m_device_calls;
-  m_ok = !m_server.m_closing;
+  std::lock_guard<std::mutex> _(m_server.m_mtx_calls);
+  m_handle = m_server.m_ugd_handle;
+  m_ok = m_handle != nullptr && !m_server.m_closing;
+  if (m_ok)
+  {
+    ++m_server.m_device_calls;
+  }
 }
 
 WebServer::DeviceCall::~DeviceCall()
 {
-  --m_server.m_device_calls;
+  if (!m_ok)
+  {
+    return;
+  }
+  std::lock_guard<std::mutex> _(m_server.m_mtx_calls);
+  if (--m_server.m_device_calls == 0)
+  {
+    m_server.m_cv_calls.notify_all();
+  }
 }
 
 void WebServer::device_close()
 {
-  release_deferred_handles();
+  {
+    std::lock_guard<std::mutex> _(m_mtx_calls);
+    m_closing = true;
+  }
   stop_server();
 
-  // Handlers in flight finish on their own, except one that waits for the R
-  // thread (busy right here) in a unigd version that keeps waiting while the
-  // device closes.
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
-  while (m_device_calls > 0 && std::chrono::steady_clock::now() < deadline)
+  // unigd stops waiting for the R thread (busy right here) once the device is
+  // closing, so handlers in flight return promptly.
   {
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    std::unique_lock<std::mutex> lock(m_mtx_calls);
+    m_cv_calls.wait(lock, [this]() { return m_device_calls == 0; });
   }
 
-  if (m_device_calls == 0)
+  if (m_server_thread.joinable())
   {
-    if (m_server_thread.joinable())
-    {
-      m_server_thread.join();
-    }
-    if (m_api && m_ugd_handle)
-    {
-      m_api->device_destroy(m_ugd_handle);
-    }
-    delete this;  // attention!
-    return;
+    m_server_thread.join();
   }
-
-  // Joining now would deadlock: join once the R thread has served the handler.
-  // The handle keeps the unigd device alive until then and is destroyed on
-  // the R thread later.
-  std::thread(
-      [this]()
-      {
-        if (m_server_thread.joinable())
-        {
-          m_server_thread.join();
-        }
-        if (m_api && m_ugd_handle)
-        {
-          std::lock_guard<std::mutex> _(deferred_mutex());
-          deferred_handles().emplace_back(m_api, m_ugd_handle);
-        }
-        delete this;
-      })
-      .detach();
+  if (m_api && m_ugd_handle)
+  {
+    m_api->device_destroy(m_ugd_handle);
+  }
+  delete this;  // attention!
 }
 
 void WebServer::broadcast_state(const unigd_device_state& t_state)
@@ -836,7 +811,12 @@ void WebServer::device_state_change()
   {
     return;
   }
-  const auto state = m_api->device_state(m_ugd_handle);
+  const UNIGD_HANDLE handle = m_ugd_handle;
+  if (!handle)
+  {
+    return;
+  }
+  const auto state = m_api->device_state(handle);
   broadcast_state(state);
 }
 

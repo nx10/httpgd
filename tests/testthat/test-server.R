@@ -247,6 +247,11 @@ test_that("Device can be closed right after opening", {
 test_that("Closing the device with a request in flight does not hang", {
   skip_on_cran()
   skip_if_no_server_deps()
+  # unigd 0.2.0 keeps waiting for the R thread while the device closes.
+  skip_if(
+    utils::packageVersion("unigd") <= "0.2.0",
+    "needs a unigd that fails device calls once the device is closing"
+  )
   hgd(token = FALSE, silent = TRUE)
   plot(1:10)
   # Another process clears the plots in a loop; each request needs the R
@@ -303,4 +308,86 @@ test_that("Server version matches the package version", {
     info$version,
     paste("httpgd", utils::packageVersion("httpgd"))
   )
+})
+
+test_that("Requests while hgd() starts get 200 or 503", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  skip_if_not_installed("curl")
+  hgd(token = FALSE, silent = TRUE)
+  port <- hgd_details()$port
+  dev.off()
+  out <- tempfile()
+  script <- tempfile(fileext = ".R")
+  writeLines(c(
+    sprintf("u <- 'http://127.0.0.1:%d/state'", port),
+    sprintf("out <- %s", deparse(out)),
+    "end <- Sys.time() + 5",
+    "while (Sys.time() < end) {",
+    "  s <- tryCatch(curl::curl_fetch_memory(u)$status_code,",
+    "    error = function(e) NA_integer_)",
+    "  if (!is.na(s)) cat(s, file = out, append = TRUE, fill = TRUE)",
+    "}"
+  ), script)
+  system2(file.path(R.home("bin"), "Rscript"), shQuote(script),
+    wait = FALSE, stdout = FALSE, stderr = FALSE
+  )
+  Sys.sleep(2)
+  for (i in seq_len(5)) {
+    hgd(port = port, token = FALSE, silent = TRUE)
+    Sys.sleep(0.2)
+    dev.off()
+  }
+  Sys.sleep(4)
+  status <- if (file.exists(out)) scan(out, quiet = TRUE) else numeric()
+  expect_true(length(status) > 0)
+  expect_true(all(status %in% c(200, 503)))
+})
+
+test_that("Port can be reused right after closing with clients connected", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  port <- hgd_details()$port
+  ws <- ws_open(port)
+  keep_alive <- raw_connect(port)
+  writeBin(charToRaw(raw_request(
+    "/state", sprintf("Host: 127.0.0.1:%d", port)
+  )), keep_alive)
+  first_line <- readLines(keep_alive, n = 1, warn = FALSE)
+  dev.off()
+  reopened <- tryCatch(
+    {
+      hgd(port = port, token = FALSE, silent = TRUE)
+      TRUE
+    },
+    error = function(e) conditionMessage(e)
+  )
+  if (isTRUE(reopened)) dev.off()
+  close(ws)
+  close(keep_alive)
+  expect_match(first_line, " 200 ")
+  expect_true(isTRUE(reopened), info = reopened)
+})
+
+test_that("hgd_attach() can be retried after a failed start", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  busy <- dev.cur()
+  port <- hgd_details()$port
+  unigd::ugd()
+  dev <- dev.cur()
+  expect_error(
+    hgd_attach(which = dev, port = port, silent = TRUE),
+    "Failed to start server"
+  )
+  expect_true(hgd_attach(which = dev, token = FALSE, silent = TRUE))
+  elapsed <- system.time(details <- hgd_details(dev))[["elapsed"]]
+  res <- fetch_get(hgd_url("state", which = dev))
+  dev.off(dev)
+  dev.off(busy)
+  expect_true(details$port > 0)
+  expect_lt(elapsed, 1)
+  expect_equal(httr::status_code(res), 200)
 })

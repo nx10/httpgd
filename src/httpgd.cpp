@@ -26,8 +26,6 @@
   // wwwpath must be determined in R, because devtools overrides system.path
   // with a shim which results in an empty string *sometimes*.
 
-  httpgd::web::release_deferred_handles();
-
   if (port < 0 || port > 65535)
   {
     cpp11::stop("Invalid port: %d.", port);
@@ -41,17 +39,21 @@
       title};
 
   auto* server = new httpgd::web::WebServer(conf);
-  if (!server->attach(devnum))
+  // Start before attaching: a failed start leaves the device without client,
+  // so hgd_attach() can be retried.
+  if (!server->start())
   {
-    delete server;  // never attached, so never started
-    return false;
-  }
-  if (!server->running())
-  {
-    // The device owns the server now; closing the device cleans it up.
     const auto msg = fmt::format("Failed to start server on {}:{}: {}", host, port,
                                  server->start_error());
+    server->shutdown();
+    delete server;
     cpp11::stop("%s", msg.c_str());
+  }
+  if (!server->attach(devnum))
+  {
+    server->shutdown();
+    delete server;
+    return false;
   }
   return true;
 }

@@ -2,6 +2,7 @@
 #define __UNIGD_HTTPGD_WEBSERVER_H__
 
 #include <atomic>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -59,7 +60,8 @@ class WebServer
     bool valid(const crow::request& req) const;
   };
 
-  // Marks a handler that uses the device; false once the device is closing.
+  // Marks a handler that uses the device. False (handler returns 503) before
+  // the device is attached and once it is closing.
   class DeviceCall
   {
    public:
@@ -70,17 +72,25 @@ class WebServer
 
     explicit operator bool() const { return m_ok; }
 
+    UNIGD_HANDLE handle() const { return m_handle; }
+
    private:
     WebServer& m_server;
+    UNIGD_HANDLE m_handle;
     bool m_ok;
   };
 
  public:
   WebServer(const HttpgdServerConfig& t_config);
 
-  bool attach(int devnum);
-  bool running() const;
+  // Starts the server and waits until it listens or failed.
+  bool start();
   std::string start_error();
+  // Attach to a unigd device after start(). On success the device owns this
+  // object and deletes it on close.
+  bool attach(int devnum);
+  // Stops a server that was never attached.
+  void shutdown();
 
   void device_start();
   void device_close();
@@ -97,7 +107,8 @@ class WebServer
 
  private:
   unigd_api_v1* m_api = nullptr;
-  UNIGD_HANDLE m_ugd_handle = nullptr;
+  // Set after device_attach() returns; handlers may run before that.
+  std::atomic<UNIGD_HANDLE> m_ugd_handle{nullptr};
   unigd_graphics_client m_client;
 
   HttpgdServerConfig m_conf;
@@ -109,7 +120,9 @@ class WebServer
   bool m_running = false;
   std::atomic<bool> m_server_done{false};
   std::atomic<bool> m_closing{false};
-  std::atomic<int> m_device_calls{0};
+  std::mutex m_mtx_calls;
+  std::condition_variable m_cv_calls;
+  int m_device_calls = 0;
   std::mutex m_mtx_start_error;
   std::string m_start_error;
 
@@ -120,10 +133,6 @@ class WebServer
   void stop_server();
   void set_start_error(const std::string& t_error);
 };
-
-// Destroys device handles left by closes that finished off the R thread.
-// R thread only.
-void release_deferred_handles();
 }  // namespace web
 }  // namespace httpgd
 
