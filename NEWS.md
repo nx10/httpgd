@@ -1,3 +1,12 @@
+# httpgd (development version)
+
+- New `title` argument to `hgd()` (and option `httpgd.title`) and new `hgd_title()` to get or set the browser tab title of connected clients, useful to tell several R sessions apart (#232, @r2evans).
+- An inactive device is shown as a small "Device inactive" banner in the history sidebar (or a badge when the sidebar is hidden) instead of an overlay that blocks the plot view (#233, @r2evans).
+- Adding a plot no longer refetches every history thumbnail; only the newest plot, which can still change, is reloaded (#260, @r2evans).
+- Thumbnails no longer go stale when an older plot becomes the newest again or when a device is restarted on the same port.
+- `hgd()` validates `title` before opening the device, so an invalid title no longer leaves an orphaned device behind.
+- `hgd_details()`, `hgd_title()` and other `hgd_*()` functions now error instead of crashing R when the target device is not a httpgd device.
+
 # httpgd 2.1.4
 
 - Address CRAN review feedback (documentation, code style).
