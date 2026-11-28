@@ -12,6 +12,7 @@ articles:
     - b01_vscode
     - b02_rstudio
     - b03_docker
+    - b04_remote-access
   - title: Developer Reference
     contents:
     - c01_httpgd-api

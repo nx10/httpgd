@@ -1,5 +1,6 @@
 # httpgd (development version)
 
+- New "Remote access" vignette: host, port and token, security notes, SSH port forwarding, reverse proxies (nginx, Caddy) and editor proxies (code-server, JupyterHub, RStudio Server), the `hgd` URL parameter and the polling fallback (#229).
 - New `title` argument to `hgd()` (and option `httpgd.title`) and new `hgd_title()` to get or set the browser tab title of connected clients, useful to tell several R sessions apart (#232, @r2evans).
 - An inactive device is shown as a small "Device inactive" banner in the history sidebar (or a badge when the sidebar is hidden) instead of an overlay that blocks the plot view (#233, @r2evans).
 - Adding a plot no longer refetches every history thumbnail; only the newest plot, which can still change, is reloaded (#260, @r2evans).

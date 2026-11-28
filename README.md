@@ -31,31 +31,36 @@ Install from CRAN:
 install.packages("httpgd")
 ```
 
-Or install the development version from GitHub:
+Or install the development version from GitHub. It needs the development version of [`unigd`](https://github.com/nx10/unigd):
 
 ```R
-remotes::install_github("nx10/httpgd")
+remotes::install_github(c("nx10/unigd", "nx10/httpgd"))
 ```
 
 See [system requirements](https://nx10.dev/httpgd/articles/a00_installation.html#system-requirements) for details.
 
-### Documentation
+## Usage
+
+```R
+library(httpgd)
+hgd()        # start the device and print the viewer URL
+hgd_browse() # or open the viewer in a browser
+
+plot(1:10)
+
+dev.off()
+```
+
+## Documentation
+
+Everything else is on the [documentation site](https://nx10.dev/httpgd/):
 
 - [Getting started](https://nx10.dev/httpgd/articles/a01_how-to-get-started.html)
 - [Plotting in `unigd`](https://nx10.dev/unigd/articles/b00_guide.html)
 - [Function reference](https://nx10.dev/httpgd/reference/index.html)
 - [VS Code](https://nx10.dev/httpgd/articles/b01_vscode.html) / [RStudio](https://nx10.dev/httpgd/articles/b02_rstudio.html) / [Docker](https://nx10.dev/httpgd/articles/b03_docker.html)
+- [Remote access](https://nx10.dev/httpgd/articles/b04_remote-access.html) (SSH, reverse proxies)
 - [HTTP/WebSocket API](https://nx10.dev/httpgd/articles/c01_httpgd-api.html)
-
-### Remote access and proxies
-
-The plot viewer connects to the server relative to the address it was loaded from, including any path prefix. It therefore works behind reverse proxies that forward a path prefix to the httpgd port and strip it, such as code-server and VS Code (`/proxy/<port>/`), JupyterHub with `jupyter-server-proxy` (`/user/<name>/proxy/<port>/`) and the RStudio Server or Posit Workbench viewer. Proxies that keep the prefix when forwarding (for example code-server `/absproxy/<port>/`) are not supported.
-
-- `hgd_url(host = "https://example.com/proxy/8888")` builds a link for such a proxy.
-- The `hgd` query parameter (`?hgd=host:port`, or a full `http(s)://` or `ws(s)://` URL) names the server for pages that are not loaded from it, such as an editor serving the viewer itself. The viewer tries the page address first and uses `hgd` only if no httpgd server answers there. `hgd_url(explicit = TRUE)` adds it.
-- Live updates use a WebSocket. If the proxy does not forward WebSockets, the viewer falls back to polling; add `ws=0` to the URL to poll from the start.
-- Over SSH, forward the port (`ssh -L 8888:localhost:8888 host`) and start the device with `hgd(port = 8888)`. To listen on all interfaces use `hgd(host = "0.0.0.0")`, but only in trusted networks and with a token.
-
 
 ## Contributing
 

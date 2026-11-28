@@ -55,7 +55,7 @@ the plot history sidebar.
 
 The client finds the server relative to the page it was loaded from, so it
 also works behind reverse proxies that serve it under a path prefix. See
-the "Remote access and proxies" section of the README.
+\code{vignette("b04_remote-access", package = "httpgd")}.
 }
 \examples{
 \dontrun{

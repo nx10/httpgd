@@ -181,7 +181,7 @@ The `limit` parameter supports pagination. The JSON response includes the curren
 
 ## Security
 
-By default, `hgd()` generates a random 8-character alphanumeric token. Every API request must include this token as a header (`X-HTTPGD-TOKEN`) or query parameter (`?token=...`).
+By default, `hgd()` generates a random 16-character alphanumeric token. Every API request must include this token as a header (`X-HTTPGD-TOKEN`) or query parameter (`?token=...`).
 
 ```R
 hgd(token = "secret")  # fixed token
@@ -194,3 +194,5 @@ CORS is off by default but can be enabled:
 ```R
 hgd(cors = TRUE)
 ```
+
+See [Remote access](b04_remote-access.html) for SSH, reverse proxies and security notes.
