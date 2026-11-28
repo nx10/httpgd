@@ -68,32 +68,6 @@ test_that("the server answers while R is busy and catches up afterwards", {
   expect_equal(unigd::ugd_state()$hsize, 2)
 })
 
-test_that("plots are answered while too many requests wait for R", {
-  skip_on_cran()
-  skip_if_no_server_deps()
-  hgd(token = FALSE, silent = TRUE)
-  on.exit(dev.off())
-  plot(1:10)
-  # More new sizes than the threads that wait for R (4) and their queue (16),
-  # and more than the 40 that fitted when renders shared their pool.
-  client <- r"--(
-    slow <- lapply(1:48, function(i) {
-      send(sprintf("/plot?width=%d&height=300", 300 + i))
-    })
-    res$plots <- lapply(slow, receive, t0 = t0)
-  )--"
-  res <- with_busy_client(client, function() {
-    httpgd_test_block_(9000)
-    list()
-  })
-  status <- vapply(res$plots, `[[`, integer(1), "status")
-  bodies <- vapply(res$plots, `[[`, character(1), "body")
-  no_store <- grepl("Cache-Control: no-store", bodies, fixed = TRUE)
-  # The stored plot, also for those that found the queue full: no 503.
-  expect_equal(status, rep(200L, 48))
-  expect_true(all(no_store))
-})
-
 test_that("closing the device answers requests that wait for R", {
   skip_on_cran()
   skip_if_no_server_deps()
@@ -148,52 +122,14 @@ test_that("keep-alive connections serve several requests", {
     expect_match(res$status, "200", fixed = TRUE)
     expect_match(res$body, "upid", fixed = TRUE)
   }
-  # Plots are answered off the request workers, which closes the connection.
+  # A plot that needs no R and does not wait keeps the connection too.
   host <- sprintf("Host: 127.0.0.1:%d", port)
   writeBin(charToRaw(raw_request("/plot", host)), con)
   res <- http_read_response(con)
   expect_match(res$status, "200", fixed = TRUE)
-  close_header <- grepl("^connection: close", res$headers, ignore.case = TRUE)
-  expect_true(any(close_header))
-  expect_length(readBin(con, "raw", 1), 0)
-})
-
-test_that("large renders do not hold up other requests", {
-  skip_on_cran()
-  skip_if_no_server_deps()
-  hgd(token = FALSE, silent = TRUE, width = 600, height = 400)
-  on.exit(dev.off())
-  plot(stats::rnorm(5000), stats::rnorm(5000))
-  port <- hgd_details()$port
-  host <- sprintf("Host: 127.0.0.1:%d", port)
-  # The stored size zoomed (no R needed), one per request worker: when they
-  # rendered there, /state waited for one.
-  path <- "/plot?renderer=png&width=4800&height=3200&zoom=8"
-  secs <- function(t0) as.numeric(Sys.time() - t0, units = "secs")
-  t0 <- Sys.time()
-  renders <- lapply(1:4, function(i) {
-    con <- raw_connect(port, timeout = 30)
-    writeBin(charToRaw(raw_request(path, c(host, "Connection: close"))), con)
-    con
-  })
-  on.exit(for (con in renders) close(con), add = TRUE, after = FALSE)
-  Sys.sleep(0.05)
-  state <- raw_http_get(port, "/state")
-  state_done <- secs(t0)
-  # Reads a response to the end: its status and when it was complete.
-  receive <- function(con) {
-    head <- readBin(con, "raw", 12)
-    while (length(readBin(con, "raw", 65536)) > 0) NULL
-    list(status = as.integer(rawToChar(head[10:12])), done = secs(t0))
-  }
-  # The first render shares a request worker with /state (Crow picks the
-  # least busy one, the first of equals).
-  first <- receive(renders[[1]])
-  rest <- lapply(renders[-1], receive)
-  expect_equal(state$status, 200L)
-  expect_lt(state_done, first$done / 2)
-  status <- c(first$status, vapply(rest, `[[`, integer(1), "status"))
-  expect_equal(status, rep(200L, 4))
+  writeBin(charToRaw(req), con)
+  res <- http_read_response(con)
+  expect_match(res$status, "200", fixed = TRUE)
 })
 
 test_that("a pipelined request after one that waits for R is not mixed up", {

@@ -84,11 +84,7 @@ class WebServer
     bool m_ok;
   };
 
-  // Threads for renders, so Crow's request workers only do IO, and for
-  // requests that may wait for R's main thread, so renders never wait
-  // behind them.
-  static constexpr std::size_t RENDER_THREADS = 4;
-  static constexpr std::size_t RENDERS_QUEUED_MAX = 32;
+  // Threads for requests that may wait for R's main thread.
   static constexpr std::size_t R_TASK_THREADS = 4;
   static constexpr std::size_t R_TASKS_QUEUED_MAX = 16;
 
@@ -185,22 +181,20 @@ class WebServer
   std::shared_ptr<Writing> m_writing{std::make_shared<Writing>()};
   std::mutex m_mtx_start_error;
   std::string m_start_error;
-  // Last members: joined before anything their tasks use is destroyed.
-  TaskPool m_renders{RENDER_THREADS, RENDERS_QUEUED_MAX};
+  // Last member: joined before anything its tasks use is destroyed.
   TaskPool m_r_tasks{R_TASK_THREADS, R_TASKS_QUEUED_MAX};
 
   crow::json::wvalue state_json(const unigd_device_state& state);
-  // Renders plot t_id, waiting for R at most R_WAIT_MS. With t_stored_size,
-  // renders the stored size without waiting (503 for exports).
-  crow::response plot_response(UNIGD_HANDLE t_handle, UNIGD_PLOT_ID t_id,
-                               unigd_render_args t_args,
-                               const crow::query_string& t_params, bool t_stored_size);
+  // t_wait 0: never waits for R; *t_busy is set if R is needed. With
+  // t_stored_size, renders the stored size (503 for exports).
+  crow::response plot_response(UNIGD_HANDLE t_handle, const crow::query_string& t_params,
+                               uint32_t t_wait, bool t_stored_size, bool* t_busy);
   crow::response remove_response(UNIGD_HANDLE t_handle,
                                  const crow::query_string& t_params);
   crow::response clear_response(UNIGD_HANDLE t_handle);
-  // Runs t_fun on t_pool and completes t_res with its result. False (t_res
+  // Runs t_fun on m_r_tasks and completes t_res with its result. False (t_res
   // untouched) if too many tasks are queued.
-  bool defer(TaskPool& t_pool, const crow::request& t_req, crow::response& t_res,
+  bool defer(const crow::request& t_req, crow::response& t_res,
              std::function<crow::response()> t_fun);
   // IO thread of t_pending only.
   void complete_pending(const std::shared_ptr<PendingResponse>& t_pending,

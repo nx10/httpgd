@@ -59,7 +59,7 @@
     only matters when debugging.
 
 11. **Responses completed after the handler returned.** httpgd completes
-    plots and requests that wait for R later: the handler returns, and `res.end()` is
+    requests that wait for R later: the handler returns, and `res.end()` is
     posted to the connection's IO thread (`req.io_context`).
     - **http_response.h `end()`** calls a copy of `complete_request_handler_`.
       The handler can hold the only reference to the connection that owns
