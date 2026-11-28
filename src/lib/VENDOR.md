@@ -28,12 +28,12 @@
    `CORSRules() : handler_(nullptr) {}`. Clang 21 requires `CORSHandler` to be
    default-constructible for `std::tuple` member initialization in `Crow()`.
 
-6. **app.h:211** - Added explicit `middlewares_()` initialization in the
+6. **app.h:212** - Added explicit `middlewares_()` initialization in the
    `Crow()` default constructor. Clang 21 errors when a member of type
    `std::tuple<Middlewares...>` is not explicitly initialized in the
    constructor.
 
-7. **http_server.h:52** - `Server` constructor opens, binds and listens on
+7. **http_server.h:63** - `Server` constructor opens, binds and listens on
    the acceptor itself and uses `SO_EXCLUSIVEADDRUSE` on Windows instead of
    asio's default `SO_REUSEADDR`, which on Windows lets a second server bind
    a port that is already in use. Other platforms keep `SO_REUSEADDR`.
@@ -53,7 +53,7 @@
    relative to the read that contained the `?`, so the URL now ends at the
    first `?` of `raw_url`. Not fixed upstream as of 1.3.5.
 
-10. **http_connection.h:180** - The `Request:` log line shows the path as
+10. **http_connection.h `handle()`** - The `Request:` log line shows the path as
     received (`raw_url` without the query, which holds the token) instead of
     the rewritten `url`. httpgd's log handler drops Crow's log messages; this
     only matters when debugging.
@@ -67,29 +67,23 @@
       destroyed in the middle of `complete_request()`.
     - **http_connection.h `handle()`, `response_pending()`, parser.h
       `on_message_complete()`, `feed()`** - `handle()` records in `deferred_`
-      that the handler returned without completing the response (other
-      responses keep the connection alive as before). The parser then stops
-      (the rest of the read, i.e. pipelined requests, is dropped) and the
-      connection closes after the response (`Connection: close`). Before, a
-      pipelined request in the same read was parsed into the pending
-      request's `req_` and handled into its `res`. Reading is not resumed
-      after a deferred response, which also avoids the streamed write branch
-      of `do_write_general()`, which never restarts reading.
-    - **http_connection.h `complete_request()`, `write_deferred()`,
-      `start_write_deadline()`, `drain_and_close()`, http_response.h
-      `deferred_token`** - a deferred response is written asynchronously,
-      with a 60 s write timeout instead of the idle deadline (a client that
-      does not read can not block the IO thread, a slow one still gets a
-      large plot; 60 s is a hard cap on the whole transfer). The response's
-      `deferred_token` is released once the write has finished or failed, so
-      httpgd can wait for that; the drain after it is best effort. Deferred
-      static file responses are answered with 500 (httpgd never defers
-      them). Then the connection sends FIN and reads and drops the remaining
-      input until the client closes or the deadline passes, instead of closing
-      with unread input (which resets the connection and can lose the
-      response).
-    - **http_connection.h `handle_url()`, `do_read()`** - a request without
-      a route (parsing stops at its URL) is answered like a deferred
+      that the handler returned without completing the response. The parser
+      then stops (the rest of the read, i.e. pipelined requests, is dropped)
+      and the connection closes after the response (`Connection: close`).
+      Before, a pipelined request in the same read was parsed into the
+      pending request's `req_` and handled into its `res`.
+    - **http_connection.h `complete_request()`, `write_response()`,
+      `drain_and_close()`, http_response.h `deferred_token`** - the
+      response's `deferred_token` is released once the write has finished or
+      failed, so httpgd can wait for that; the drain after it is best effort.
+      Deferred static file responses are answered with 500 (httpgd never
+      defers them). Then the connection sends FIN and reads and drops the
+      remaining input until the client closes or the deadline passes, instead
+      of closing with unread input (which resets the connection and can lose
+      the response). Responses to `Connection: close` requests end the same
+      way.
+    - **http_connection.h `handle_url()`, `after_feed()`** - a request
+      without a route (parsing stops at its URL) is answered like a deferred
       response: `Connection: close`, no Keep-Alive header (the flags were
       those of the previous request), then `drain_and_close()`, so the 404 is
       not lost to a reset. The read error that follows leaves the socket to
@@ -99,6 +93,34 @@
       synchronous response it came after the response was written
       (`prepare_buffers()` emits the header itself), so it leaked into the
       next response on the connection.
+    - **http_response.h `abandon()`** - drops the completion handler of a
+      response that is never completed (httpgd's IO threads stopped before
+      it was). The handler references the connection that owns the
+      response, so the connection was leaked.
+
+12. **http_connection.h `write_response()`, `after_feed()`,
+    `start_write_deadline()`, `do_read()`, parser.h `feed()`, `feed_rest()`**
+    - Every response is written asynchronously, with a 60 s write timeout
+    instead of the idle deadline (a hard cap on the whole transfer: a client
+    that does not read can not block the IO thread, a slow one still gets a
+    large plot). Upstream wrote synchronously and without a deadline
+    (`do_write_general()`, `do_write_static()`, both removed), so clients
+    that pipeline requests without reading blocked every IO thread, and
+    `dev.off()`, which joins them, hung. While a response is written the
+    parser stops after its request (`response_pending()`); the rest of the
+    read is parsed once the write has finished, so keep-alive and pipelining
+    work as before. Static files are read into the body and written the same
+    way.
+
+13. **http_connection.h `handle_url()`, `handle()`** - OPTIONS requests (CORS
+    preflights), which the router answers in `handle_url()`, are completed
+    once the whole request is parsed, in `handle()`, instead of stopping the
+    parser and closing the connection, so keep-alive works for cross-origin
+    clients.
+
+14. **http_connection.h `handle_header()`** - `Expect: 100-continue` gets no
+    `100 Continue`: it was a synchronous write, and no httpgd route takes a
+    request body (clients send the body after a short wait).
 
 httpgd also builds Crow with `CROW_DISABLE_STATIC_DIR` (`src/Makevars*`), which
 removes the built-in `/static/<path>` route serving `static/` of the working

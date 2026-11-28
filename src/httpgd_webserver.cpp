@@ -53,6 +53,12 @@ crow::response r_busy_response()
   return crow::response(crow::status::SERVICE_UNAVAILABLE, "text/plain", R_BUSY_MESSAGE);
 }
 
+crow::response closing_response()
+{
+  return crow::response(crow::status::SERVICE_UNAVAILABLE, "text/plain",
+                        "The device is closing.");
+}
+
 inline crow::json::wvalue device_state_json(const unigd_device_state& state)
 {
   return crow::json::wvalue(
@@ -615,6 +621,8 @@ void WebServer::setup()
             if (!busy)
             {
               res = std::move(now);
+              // dev.off() waits for device calls, not for the write.
+              call.reset();
               res.end();
             }
           });
@@ -643,6 +651,7 @@ void WebServer::setup()
             if (m_api_revision < 1)
             {
               res = remove_response(call->handle(), req.url_params);
+              call.reset();
               res.end();
               return;
             }
@@ -668,6 +677,7 @@ void WebServer::setup()
             if (m_api_revision < 1)
             {
               res = clear_response(call->handle());
+              call.reset();
               res.end();
               return;
             }
@@ -903,7 +913,7 @@ bool WebServer::defer(const crow::request& t_req, crow::response& t_res,
   const bool queued = m_r_tasks.post(
       [this, pending, fun = std::move(t_fun)]()
       {
-        auto result = std::make_shared<crow::response>(crow::status::SERVICE_UNAVAILABLE);
+        auto result = std::make_shared<crow::response>(closing_response());
         if (!m_closing)
         {
           try
@@ -967,6 +977,12 @@ void WebServer::complete_pending(const std::shared_ptr<PendingResponse>& t_pendi
   }
   t_pending->done = true;
   auto& res = *t_pending->res;
+  // unigd fails calls once the device closes, right before it closes us.
+  // Checked here, as late as possible.
+  if (m_closing && t_result.code == crow::status::NOT_FOUND)
+  {
+    t_result = closing_response();
+  }
 
   // Counted until the connection has written the response.
   struct writing_token
@@ -1203,12 +1219,7 @@ void WebServer::device_close()
       for (const auto& pending : m_pending)
       {
         asio::post(*pending->ioc,
-                   [this, pending]()
-                   {
-                     complete_pending(
-                         pending, crow::response(crow::status::SERVICE_UNAVAILABLE,
-                                                 "text/plain", "The device is closing."));
-                   });
+                   [this, pending]() { complete_pending(pending, closing_response()); });
       }
       m_cv_calls.wait_for(lock, std::chrono::seconds(1),
                           [this]() { return m_pending.empty(); });
@@ -1242,6 +1253,20 @@ void WebServer::device_close()
   if (m_server_thread.joinable())
   {
     m_server_thread.join();
+  }
+  {
+    // Responses the IO threads did not complete in time never will be; each
+    // holds the only reference to its connection.
+    std::lock_guard<std::mutex> _(m_mtx_calls);
+    for (const auto& pending : m_pending)
+    {
+      if (!pending->done)
+      {
+        pending->done = true;
+        pending->res->abandon();
+      }
+    }
+    m_pending.clear();
   }
   if (m_api && m_ugd_handle)
   {

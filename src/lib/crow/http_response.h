@@ -259,6 +259,16 @@ namespace crow
             }
         }
 
+        /// httpgd patch: for a response that is never completed because its
+        /// server has stopped. Drops the completion handler, which may hold
+        /// the only reference to the connection that owns this response, so
+        /// the connection is freed (possibly with this response) on return.
+        void abandon()
+        {
+            auto handler = std::move(complete_request_handler_);
+            complete_request_handler_ = nullptr;
+        }
+
         /// Same as end() except it adds a body part right before ending.
         void end(const std::string& body_part)
         {

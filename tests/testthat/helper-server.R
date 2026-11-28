@@ -238,3 +238,14 @@ http_read_response <- function(con) {
     body = body
   )
 }
+
+# Opens n connections that each send `count` pipelined requests for `path` and
+# never read the responses.
+open_hogs <- function(port, path, n = 8, count = 50) {
+  req <- raw_request(path, sprintf("Host: 127.0.0.1:%d", port))
+  lapply(seq_len(n), function(i) {
+    con <- raw_connect(port, timeout = 10)
+    writeBin(charToRaw(strrep(req, count)), con)
+    con
+  })
+}

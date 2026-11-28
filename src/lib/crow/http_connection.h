@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <vector>
 
@@ -110,6 +112,13 @@ namespace crow
         void handle_url()
         {
             routing_handle_result_ = handler_->handle_initial(req_, res);
+            // httpgd patch: OPTIONS (CORS preflight) is answered once the
+            // request is complete, see handle(), so keep-alive works.
+            if (!routing_handle_result_->rule_index && req_.method == HTTPMethod::Options)
+            {
+                initial_response_ = true;
+                return;
+            }
             // if no route is found for the request method, return the response without parsing or processing anything further.
             if (!routing_handle_result_->rule_index)
             {
@@ -129,15 +138,9 @@ namespace crow
 
         void handle_header()
         {
-            // HTTP 1.1 Expect: 100-continue
-            if (req_.http_ver_major == 1 && req_.http_ver_minor == 1 && get_header_value(req_.headers, "expect") == "100-continue")
-            {
-                continue_requested = true;
-                buffers_.clear();
-                static std::string expect_100_continue = "HTTP/1.1 100 Continue\r\n\r\n";
-                buffers_.emplace_back(expect_100_continue.data(), expect_100_continue.size());
-                do_write_sync(buffers_);
-            }
+            // httpgd patch: no "100 Continue" for Expect: 100-continue. It was
+            // a blocking write, and no httpgd route takes a request body;
+            // clients send the body after a short wait.
         }
 
         void handle()
@@ -146,6 +149,8 @@ namespace crow
             cancel_deadline_timer();
             bool is_invalid_request = false;
             add_keep_alive_ = false;
+            const bool initial = initial_response_; // httpgd patch
+            initial_response_ = false;
 
             // Create context
             ctx_ = detail::context<Middlewares...>();
@@ -187,6 +192,13 @@ namespace crow
 
             CROW_LOG_INFO << "Request: " << utility::lexical_cast<std::string>(adaptor_.remote_endpoint()) << " " << this << " HTTP/" << (char)(req_.http_ver_major + '0') << "." << (char)(req_.http_ver_minor + '0') << ' ' << method_name(req_.method) << " " << req_.raw_url.substr(0, req_.raw_url.find('?')); // httpgd patch: path as received
 
+            // httpgd patch: answered by the router in handle_url().
+            if (initial && !is_invalid_request)
+            {
+                need_to_call_after_handlers_ = true;
+                complete_request();
+                return;
+            }
 
             need_to_call_after_handlers_ = false;
             if (!is_invalid_request)
@@ -233,14 +245,13 @@ namespace crow
             }
         }
 
-        /// httpgd patch: the handler returned without completing the response.
-        /// The parser stops after this request (pipelined requests would
-        /// overwrite req_ and res) and the connection closes after the
-        /// response, which also covers the streamed write, which never
-        /// restarts reading.
+        /// httpgd patch: the handler returned without completing the response
+        /// (deferred), or the response is being written. The parser stops
+        /// after this request (pipelined requests would overwrite req_ and
+        /// res). After a deferred response the connection closes.
         bool response_pending() const
         {
-            return deferred_;
+            return deferred_ || writing_;
         }
 
         /// Call the after handle middleware and send the write the response to the connection.
@@ -307,42 +318,42 @@ namespace crow
 #endif
 
             prepare_buffers();
-
-            if (deferred)
-            {
-                write_deferred();
-                return;
-            }
-            if (res.is_static_type())
-            {
-                do_write_static();
-            }
-            else
-            {
-                do_write_general();
-            }
+            write_response(deferred);
         }
 
-        /// httpgd patch: a deferred response is written asynchronously under
-        /// the deadline, so a client that does not read can not block the IO
-        /// thread, and then closed by drain_and_close().
-        void write_deferred()
+        /// httpgd patch: every response is written asynchronously under a
+        /// write deadline (upstream wrote synchronously), so a client that
+        /// does not read can not block the IO thread, nor dev.off(), which
+        /// joins it. Parsing stops meanwhile (see response_pending()) and
+        /// resumes with the rest of the read afterwards. Deferred responses
+        /// and Connection: close end with drain_and_close().
+        void write_response(bool t_deferred)
         {
             if (!adaptor_.is_open())
             {
                 deferred_token_.reset();
                 return;
             }
-            res_body_copy_.swap(res.body);
+            if (!res.is_static_type())
+            {
+                res_body_copy_.swap(res.body);
+            }
+            else if (res.file_info.statResult == 0 && !res.skip_body)
+            {
+                std::ifstream is(res.file_info.path.c_str(), std::ios::in | std::ios::binary);
+                res_body_copy_.assign(std::istreambuf_iterator<char>(is), std::istreambuf_iterator<char>());
+            }
             buffers_.emplace_back(res_body_copy_.data(), res_body_copy_.size());
             // The idle deadline would cut off a large plot to a slow client;
             // a write timeout still frees the connection from one that does
             // not read.
             start_write_deadline();
+            writing_ = true;
             auto self = this->shared_from_this();
             asio::async_write(
               adaptor_.socket(), buffers_,
-              [self](const error_code& ec, std::size_t /*bytes_transferred*/) {
+              [self, t_deferred](const error_code& ec, std::size_t /*bytes_transferred*/) {
+                  self->writing_ = false;
                   self->res.clear();
                   self->res_body_copy_.clear();
                   self->buffers_.clear();
@@ -353,18 +364,61 @@ namespace crow
                   {
                       if (ec != asio::error::operation_aborted)
                       {
-                          CROW_LOG_ERROR << self << " deferred response write failed: " << ec.message();
+                          CROW_LOG_ERROR << self << " response write failed: " << ec.message();
                       }
                       self->cancel_deadline_timer();
                       self->adaptor_.close();
                       return;
                   }
-                  self->drain_and_close();
+                  if (t_deferred || self->close_connection_)
+                  {
+                      self->draining_ = true;
+                      self->drain_and_close();
+                      return;
+                  }
+                  self->after_feed(self->parser_.feed_rest());
               });
         }
 
-        /// httpgd patch: timeout of a deferred response's write, in ticks of
-        /// the task timer (seconds). A hard cap on the whole transfer.
+        /// httpgd patch: continues after parsing a read (do_read()) or its
+        /// rest after a response (write_response()).
+        void after_feed(bool t_ok)
+        {
+            const bool error_while_reading = !t_ok || !adaptor_.is_open();
+            if (error_while_reading && draining_)
+            {
+                // A response closes through drain_and_close(), which owns
+                // the socket now.
+            }
+            else if (error_while_reading)
+            {
+                cancel_deadline_timer();
+                parser_.done();
+                adaptor_.shutdown_read();
+                adaptor_.close();
+                CROW_LOG_DEBUG << this << " from read(1) with description: \"" << http_errno_description(static_cast<http_errno>(parser_.http_errno)) << '\"';
+            }
+            else if (writing_)
+            {
+                // Continued by write_response(), under its deadline.
+            }
+            else if (close_connection_)
+            {
+                cancel_deadline_timer();
+                parser_.done();
+                // adaptor will close after write
+            }
+            else if (!need_to_call_after_handlers_)
+            {
+                start_deadline();
+                do_read();
+            }
+            // else: res will be completed later by user (deferred), and the
+            // connection closes after it.
+        }
+
+        /// httpgd patch: timeout of a response's write, in ticks of the task
+        /// timer (seconds). A hard cap on the whole transfer.
         void start_write_deadline()
         {
             cancel_deadline_timer();
@@ -381,7 +435,7 @@ namespace crow
               60);
         }
 
-        /// httpgd patch: after a deferred response, send FIN, then read and
+        /// httpgd patch: after a deferred or a Connection: close response, send FIN, then read and
         /// drop what the client still sends (e.g. pipelined requests) until it
         /// closes or the deadline passes. Closing with unread input would reset
         /// the connection, and the client could lose the response.
@@ -531,185 +585,14 @@ namespace crow
             buffers_.emplace_back(crlf.data(), crlf.size());
         }
 
-        void do_write_static()
-        {
-            asio::write(adaptor_.socket(), buffers_);
-
-            if (res.file_info.statResult == 0)
-            {
-                std::ifstream is(res.file_info.path.c_str(), std::ios::in | std::ios::binary);
-                std::vector<asio::const_buffer> buffers{1};
-                char buf[16384];
-                is.read(buf, sizeof(buf));
-                while (is.gcount() > 0)
-                {
-                    buffers[0] = asio::buffer(buf, is.gcount());
-                    do_write_sync(buffers);
-                    is.read(buf, sizeof(buf));
-                }
-            }
-            if (close_connection_)
-            {
-                adaptor_.shutdown_readwrite();
-                adaptor_.close();
-                CROW_LOG_DEBUG << this << " from write (static)";
-            }
-
-            res.end();
-            res.clear();
-            buffers_.clear();
-            parser_.clear();
-        }
-
-        void do_write_general()
-        {
-            if (res.body.length() < res_stream_threshold_)
-            {
-                res_body_copy_.swap(res.body);
-                buffers_.emplace_back(res_body_copy_.data(), res_body_copy_.size());
-
-                do_write_sync(buffers_);
-
-                if (need_to_start_read_after_complete_)
-                {
-                    need_to_start_read_after_complete_ = false;
-                    start_deadline();
-                    do_read();
-                }
-            }
-            else
-            {
-                asio::write(adaptor_.socket(), buffers_); // Write the response start / headers
-                cancel_deadline_timer();
-                if (res.body.length() > 0)
-                {
-                    std::vector<asio::const_buffer> buffers{1};
-                    const uint8_t* data = reinterpret_cast<const uint8_t*>(res.body.data());
-                    size_t length = res.body.length();
-                    for (size_t transferred = 0; transferred < length;)
-                    {
-                        size_t to_transfer = CROW_MIN(16384UL, length - transferred);
-                        buffers[0] = asio::const_buffer(data + transferred, to_transfer);
-                        do_write_sync(buffers);
-                        transferred += to_transfer;
-                    }
-                }
-                if (close_connection_)
-                {
-                    adaptor_.shutdown_readwrite();
-                    adaptor_.close();
-                    CROW_LOG_DEBUG << this << " from write (res_stream)";
-                }
-
-                res.end();
-                res.clear();
-                buffers_.clear();
-                parser_.clear();
-            }
-        }
-
         void do_read()
         {
             auto self = this->shared_from_this();
             adaptor_.socket().async_read_some(
               asio::buffer(buffer_),
               [self](const error_code& ec, std::size_t bytes_transferred) {
-                  bool error_while_reading = true;
-                  if (!ec)
-                  {
-                      bool ret = self->parser_.feed(self->buffer_.data(), bytes_transferred);
-                      if (ret && self->adaptor_.is_open())
-                      {
-                          error_while_reading = false;
-                      }
-                  }
-
-                  if (error_while_reading && self->draining_)
-                  {
-                      // httpgd patch: a response closes through
-                      // drain_and_close(), which owns the socket now.
-                  }
-                  else if (error_while_reading)
-                  {
-                      self->cancel_deadline_timer();
-                      self->parser_.done();
-                      self->adaptor_.shutdown_read();
-                      self->adaptor_.close();
-                      CROW_LOG_DEBUG << self << " from read(1) with description: \"" << http_errno_description(static_cast<http_errno>(self->parser_.http_errno)) << '\"';
-                  }
-                  else if (self->close_connection_)
-                  {
-                      self->cancel_deadline_timer();
-                      self->parser_.done();
-                      // adaptor will close after write
-                  }
-                  else if (!self->need_to_call_after_handlers_)
-                  {
-                      self->start_deadline();
-                      self->do_read();
-                  }
-                  else
-                  {
-                      // res will be completed later by user
-                      self->need_to_start_read_after_complete_ = true;
-                  }
+                  self->after_feed(!ec && self->parser_.feed(self->buffer_.data(), bytes_transferred));
               });
-        }
-
-        void do_write()
-        {
-            auto self = this->shared_from_this();
-            asio::async_write(
-              adaptor_.socket(), buffers_,
-              [self](const error_code& ec, std::size_t /*bytes_transferred*/) {
-                  self->res.clear();
-                  self->res_body_copy_.clear();
-                  if (!self->continue_requested)
-                  {
-                      self->parser_.clear();
-                  }
-                  else
-                  {
-                      self->continue_requested = false;
-                  }
-
-                  if (!ec)
-                  {
-                      if (self->close_connection_)
-                      {
-                          self->adaptor_.shutdown_write();
-                          self->adaptor_.close();
-                          CROW_LOG_DEBUG << self << " from write(1)";
-                      }
-                  }
-                  else
-                  {
-                      CROW_LOG_DEBUG << self << " from write(2)";
-                  }
-              });
-        }
-
-        inline void do_write_sync(std::vector<asio::const_buffer>& buffers)
-        {
-            error_code ec;
-            asio::write(adaptor_.socket(), buffers, ec);
-
-            this->res.clear();
-            this->res_body_copy_.clear();
-            if (this->continue_requested)
-            {
-                this->continue_requested = false;
-            }
-            else
-            {
-                this->parser_.clear();
-            }
-
-            if (ec)
-            {
-                CROW_LOG_ERROR << ec << " - happened while sending buffers";
-                CROW_LOG_DEBUG << this << " from write (sync)(2)";
-            }
         }
 
         void cancel_deadline_timer()
@@ -756,12 +639,12 @@ namespace crow
 
         detail::task_timer::identifier_type task_id_{};
 
-        bool continue_requested{};
         bool need_to_call_after_handlers_{};
         bool deferred_{}; // httpgd patch, see response_pending()
-        std::shared_ptr<void> deferred_token_; // httpgd patch, see write_deferred()
+        bool writing_{}; // httpgd patch, see write_response()
+        bool initial_response_{}; // httpgd patch, see handle_url()
+        std::shared_ptr<void> deferred_token_; // httpgd patch, see write_response()
         bool draining_{}; // httpgd patch, see drain_and_close()
-        bool need_to_start_read_after_complete_{};
         bool add_keep_alive_{};
 
         std::tuple<Middlewares...>* middlewares_;

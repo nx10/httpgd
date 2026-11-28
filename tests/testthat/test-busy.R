@@ -78,7 +78,7 @@ test_that("closing the device answers requests that wait for R", {
   client <- r"--(
     slow <- list(
       plot_new = send("/plot?width=500&height=400"),
-      remove = send("/remove?index=1"),
+      remove = send("/remove?index=0"),
       clear = send("/clear")
     )
     for (n in names(slow)) res[[n]] <- receive(slow[[n]], t0)
@@ -92,9 +92,16 @@ test_that("closing the device answers requests that wait for R", {
   for (n in c("plot_new", "remove", "clear")) {
     # A real HTTP response, no timeout or bare close.
     expect_false(identical(res[[n]]$body, "timeout"), info = n)
-    expect_false(is.na(res[[n]]$status), info = n)
     expect_lt(res[[n]]$seconds, 8)
   }
+  # 503 (not 404) for requests the closing device failed. On Windows R may
+  # have run them before it closed, and a clear that ran first leaves
+  # nothing to remove.
+  expect_true(res$plot_new$status %in% c(200L, 503L))
+  expect_true(res$clear$status %in% c(200L, 503L))
+  removed <- res$remove$status %in% c(200L, 503L)
+  cleared_first <- res$remove$status == 404L && res$clear$status == 200L
+  expect_true(removed || cleared_first)
 })
 
 test_that("keep-alive connections serve several requests", {
@@ -195,4 +202,89 @@ test_that("a request without a route gets its response and a clean close", {
   expect_match(lines[1], "405", fixed = TRUE)
   expect_true(any(grepl("^connection: close", lines, ignore.case = TRUE)))
   expect_false(any(grepl("keep-alive", lines, ignore.case = TRUE)))
+})
+
+test_that("clients that pipeline requests and do not read block no one", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(silent = TRUE)
+  dev <- dev.cur()
+  on.exit(if (dev %in% dev.list()) dev.off(dev))
+  port <- hgd_details()$port
+  # Static files need no token.
+  hogs <- open_hogs(port, "/bundle.js")
+  on.exit(for (con in hogs) close(con), add = TRUE, after = FALSE)
+  Sys.sleep(0.5)
+  for (i in 1:4) {
+    auth <- paste0("X-HTTPGD-TOKEN: ", hgd_details()$token)
+    res <- raw_http_get(port, "/state", auth)
+    expect_equal(res$status, 200L)
+  }
+  t0 <- Sys.time()
+  dev.off(dev)
+  expect_lt(as.numeric(Sys.time() - t0, units = "secs"), 5)
+})
+
+test_that("closing the device does not wait for a client that does not read", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  dev <- dev.cur()
+  on.exit(if (dev %in% dev.list()) dev.off(dev))
+  plot(stats::runif(2e5))
+  port <- hgd_details()$port
+  # The stored plot (no R needed) is several MB of SVG.
+  hogs <- open_hogs(port, "/plot", n = 2, count = 3)
+  on.exit(for (con in hogs) close(con), add = TRUE, after = FALSE)
+  Sys.sleep(1)
+  t0 <- Sys.time()
+  dev.off(dev)
+  expect_lt(as.numeric(Sys.time() - t0, units = "secs"), 5)
+})
+
+test_that("a CORS preflight keeps the connection alive", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, cors = TRUE, silent = TRUE)
+  on.exit(dev.off())
+  port <- hgd_details()$port
+  host <- sprintf("Host: 127.0.0.1:%d", port)
+  con <- raw_connect(port, timeout = 10)
+  on.exit(close(con), add = TRUE, after = FALSE)
+  writeBin(charToRaw(raw_request("/state", c(
+    host, "Origin: http://example.com",
+    "Access-Control-Request-Method: GET",
+    "Access-Control-Request-Headers: x-httpgd-token"
+  ), "OPTIONS")), con)
+  res <- http_read_response(con)
+  expect_match(res$status, "204", fixed = TRUE)
+  close_header <- grepl("^connection: close", res$headers, ignore.case = TRUE)
+  expect_false(any(close_header))
+  writeBin(charToRaw(raw_request("/state", host)), con)
+  res <- http_read_response(con)
+  expect_match(res$status, "200", fixed = TRUE)
+  expect_match(res$body, "upid", fixed = TRUE)
+})
+
+test_that("pipelined requests are answered in order on one connection", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  on.exit(dev.off())
+  port <- hgd_details()$port
+  host <- sprintf("Host: 127.0.0.1:%d", port)
+  con <- raw_connect(port, timeout = 10)
+  on.exit(close(con), add = TRUE, after = FALSE)
+  writeBin(charToRaw(paste0(
+    raw_request("/bundle.js", host),
+    raw_request("/state", host),
+    raw_request("/info", host)
+  )), con)
+  first <- http_read_response(con)
+  expect_match(first$status, "200", fixed = TRUE)
+  expect_gt(nchar(first$body), 1000)
+  second <- http_read_response(con)
+  third <- http_read_response(con)
+  expect_match(second$body, "upid", fixed = TRUE)
+  expect_match(third$body, "version", fixed = TRUE)
 })
