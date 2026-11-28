@@ -37,8 +37,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          # github::nx10/unigd: remove after unigd 0.3.0 is on CRAN
-          extra-packages: any::pkgdown, local::., github::nx10/unigd
+          extra-packages: any::pkgdown, local::.
           needs: website
 
       - name: Build site

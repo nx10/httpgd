@@ -31,10 +31,10 @@ Install from CRAN:
 install.packages("httpgd")
 ```
 
-Or install the development version from GitHub. It needs the development version of [`unigd`](https://github.com/nx10/unigd):
+Or install the development version from GitHub:
 
 ```R
-remotes::install_github(c("nx10/unigd", "nx10/httpgd"))
+remotes::install_github("nx10/httpgd")
 ```
 
 See [system requirements](https://nx10.dev/httpgd/articles/a00_installation.html#system-requirements) for details.

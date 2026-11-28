@@ -63,8 +63,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          # github::nx10/unigd: remove after unigd 0.3.0 is on CRAN
-          extra-packages: any::lintr, local::., github::nx10/unigd
+          extra-packages: any::lintr, local::.
           needs: lint
 
       - name: Lint R code
