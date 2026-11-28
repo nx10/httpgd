@@ -87,9 +87,9 @@ Editors with remote development, such as VS Code with Remote-SSH or Dev Containe
 
 ## Reverse proxies
 
-The viewer finds the server relative to the address it was loaded from, including the path. It therefore works behind a reverse proxy that serves httpgd under a path prefix, as long as the proxy strips the prefix before forwarding: a request for `https://example.com/httpgd/live` has to reach httpgd as `/live`. Proxies that keep the prefix are not supported, since httpgd has no setting for a base path.
+The viewer finds the server relative to the address it was loaded from, including the path, so it works behind a reverse proxy that serves httpgd under a path prefix. The proxy only has to forward requests to the httpgd port. It may strip the prefix (a request for `https://example.com/httpgd/live` reaches httpgd as `/live`) or keep it (`/httpgd/live`); httpgd needs no setting for either.
 
-The WebSocket uses the same prefix (`wss://example.com/httpgd/`), so the proxy also has to forward WebSocket upgrades. If it does not, the viewer falls back to polling (see [WebSockets and polling](#websockets-and-polling)).
+The WebSocket uses the same prefix (`wss://example.com/httpgd/`). If the proxy forwards WebSocket upgrades, the viewer gets updates over it; otherwise it falls back to polling (see [WebSockets and polling](#websockets-and-polling)).
 
 If `host` is a base URL with scheme and path, `hgd_url()` builds the link through the proxy and adds no port:
 
@@ -102,7 +102,7 @@ hgd_url(host = "https://example.com/httpgd")
 
 Keep httpgd on `127.0.0.1` (here with `hgd(port = 8888)`) and let the proxy handle TLS.
 
-With nginx, the trailing `/` in `proxy_pass` strips the `/httpgd/` prefix, and the `Upgrade` and `Connection` headers forward WebSockets:
+With nginx, the `Upgrade` and `Connection` headers forward WebSockets. The trailing `/` in `proxy_pass` strips the `/httpgd/` prefix; without it the prefix is kept, which works as well:
 
 ```nginx
 location /httpgd/ {
@@ -129,25 +129,12 @@ In both cases the viewer is at `hgd_url(host = "https://example.com/httpgd")`. T
 
 ### Editor and notebook proxies
 
-Browser-based editors and notebook servers often include a proxy for ports on the server. Whether httpgd works behind it depends on whether the proxy strips its path prefix:
+Browser-based editors and notebook servers often include a proxy for ports on the server. httpgd works behind them with or without path prefix. For example, with `hgd(port = 8888)`:
 
-| Environment | Viewer URL | Works |
-|-------------|------------|-------|
-| code-server, `/proxy/<port>/` | `https://<code-server>/proxy/8888/live?token=...` | Yes |
-| code-server, `/absproxy/<port>/` | | No, keeps the prefix |
-| code-server, port subdomains | `https://8888.<proxy-domain>/live?token=...` | Yes, no prefix |
-| JupyterHub with `jupyter-server-proxy`, `/proxy/<port>/` | `https://<hub>/user/<name>/proxy/8888/live?token=...` | Yes |
-| `jupyter-server-proxy`, `/proxy/absolute/<port>/` | | No, keeps the prefix |
-| RStudio Server, Posit Workbench | Viewer pane, via `hgd_view()` | Expected to work (not yet confirmed, see [#183](https://github.com/nx10/httpgd/issues/183)) |
+- code-server: `https://<code-server>/proxy/8888/live?token=...` or `https://<code-server>/absproxy/8888/live?token=...`, which `hgd_url(host = "https://<code-server>/absproxy/8888")` returns.
+- JupyterHub with `jupyter-server-proxy`: `https://<hub>/user/<name>/proxy/8888/live?token=...` or `https://<hub>/user/<name>/proxy/absolute/8888/live?token=...`.
 
-For example, on code-server:
-
-```R
-hgd(port = 8888)
-hgd_url(host = "https://code.example.com/proxy/8888")
-```
-
-In RStudio Server and Posit Workbench, `hgd_view()` opens the viewer in the Viewer pane, which RStudio serves under a path prefix of its own (see the [RStudio](b02_rstudio.html) article).
+In RStudio Server, `hgd_view()` opens the viewer in the Viewer pane, which RStudio serves under a path prefix of its own (see the [RStudio](b02_rstudio.html) article). This was tested with RStudio Server 2026.11.0: the Viewer pane shows the plots and receives updates over the WebSocket.
 
 ## The `hgd` URL parameter
 

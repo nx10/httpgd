@@ -25,6 +25,8 @@ httpgd provides an R API and an HTTP/WebSocket API.
 | [`ugd_id()`](#get-static-ids)       | [`/plots`](#get-static-ids)    | Get static plot IDs.                |
 |                                     | `/live`                        | Live server page.                   |
 
+The HTTP endpoints and the WebSocket (`/`) also answer under any path prefix, such as `/absproxy/8888/plots`, for reverse proxies that forward their prefix (see [Remote access](b04_remote-access.html)).
+
 ## Get state
 
 The device state is defined by:
