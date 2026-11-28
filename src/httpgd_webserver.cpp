@@ -10,6 +10,7 @@
 #include <cstring>
 #include <memory>
 #include <stdexcept>
+#include <sys/stat.h>
 #include <utility>
 #include <vector>
 
@@ -108,6 +109,58 @@ bool is_static_file_name(const std::string& name)
     }
   }
   return true;
+}
+
+bool is_route_name(const std::string& name)
+{
+  static const char* const routes[] = {"live",      "state", "plots",  "plot",
+                                       "renderers", "info",  "remove", "clear"};
+  for (const char* r : routes)
+  {
+    if (name == r)
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool is_static_file(const std::string& wwwpath, const std::string& name)
+{
+  struct stat st;
+  return is_static_file_name(name) && stat((wwwpath + "/" + name).c_str(), &st) == 0 &&
+         S_ISREG(st.st_mode);
+}
+
+// Routes reverse proxies that keep their path prefix (code-server
+// /absproxy/<port>/, jupyter-server-proxy /proxy/absolute/<port>/). Every
+// route is a single segment, so a longer path is routed by its last segment:
+// "/<prefix>/<name>" to "/<name>" and "/<prefix>/" to "/" (WebSocket). A
+// prefix containing a route or file name (such as "/live/") is not a proxy
+// prefix, so such paths and all others stay as they are.
+void strip_path_prefix(std::string& url, const std::string& wwwpath)
+{
+  const auto last = url.rfind('/');
+  if (last == 0 || last == std::string::npos || url[0] != '/')
+  {
+    return;
+  }
+  const auto name = url.substr(last + 1);
+  if (!name.empty() && !is_static_file_name(name))
+  {
+    return;
+  }
+  for (std::size_t begin = 1; begin <= last;)
+  {
+    const auto end = url.find('/', begin);
+    const auto segment = url.substr(begin, end - begin);
+    if (is_route_name(segment) || is_static_file(wwwpath, segment))
+    {
+      return;
+    }
+    begin = end + 1;
+  }
+  url = "/" + name;
 }
 
 // Content-Disposition for a client supplied file name. Drops control
@@ -394,13 +447,15 @@ void WebServer::setup()
   auto& cors = m_app.get_middleware<crow::CORSHandler>();
   if (m_conf.cors)
   {
-    cors.global().headers("Access-Control-Allow-Origin", "*");
+    cors.global().origin("*").headers("X-HTTPGD-TOKEN", "*");
   }
   else
   {
     // CORSHandler sends "*" headers by default
     cors.global().ignore();
   }
+
+  m_app.url_rewrite([this](std::string& url) { strip_path_prefix(url, m_conf.wwwpath); });
 
   if (m_conf.use_token)
   {

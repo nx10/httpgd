@@ -31,8 +31,13 @@ namespace crow
         {
             HTTPParser* self = static_cast<HTTPParser*>(self_);
             self->req.raw_url.insert(self->req.raw_url.end(), at, at + length);
+            // httpgd patch: on_url also fires with a partial URL at the end of
+            // each read. Route only the complete URL; qs_point is relative to
+            // the read the '?' was in, so find it in raw_url instead.
+            if (self->state != s_req_http_start && self->state != s_req_line_almost_done && self->state != s_header_field_start)
+                return 0;
             self->req.url_params = query_string(self->req.raw_url);
-            self->req.url = self->req.raw_url.substr(0, self->qs_point != 0 ? self->qs_point : std::string::npos);
+            self->req.url = self->req.raw_url.substr(0, self->req.raw_url.find('?'));
 
             self->process_url();
 

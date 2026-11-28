@@ -31,21 +31,21 @@ raw_connect <- function(port, timeout = 5) {
   )
 }
 
-raw_request <- function(path, headers = character()) {
+raw_request <- function(path, headers = character(), method = "GET") {
   paste0(
-    "GET ", path, " HTTP/1.1\r\n",
+    method, " ", path, " HTTP/1.1\r\n",
     paste0(headers, "\r\n", collapse = ""),
     "\r\n"
   )
 }
 
 # Returns list(status, lines) where lines holds headers and body.
-raw_http_get <- function(port, path, headers = character()) {
+raw_http_get <- function(port, path, headers = character(), method = "GET") {
   con <- raw_connect(port)
   on.exit(close(con))
   writeBin(charToRaw(raw_request(path, c(
     sprintf("Host: 127.0.0.1:%d", port), "Connection: close", headers
-  ))), con)
+  ), method)), con)
   lines <- readLines(con, warn = FALSE)
   status <- if (length(lines) > 0) {
     as.integer(sub("^HTTP/1\\.[01] (\\d+).*$", "\\1", lines[1]))
@@ -56,9 +56,10 @@ raw_http_get <- function(port, path, headers = character()) {
 }
 
 # Opens a WebSocket. Returns the connection, or NULL if the upgrade failed.
-ws_open <- function(port, query = "", headers = character(), timeout = 5) {
+ws_open <- function(port, query = "", headers = character(), timeout = 5,
+                    path = "/") {
   con <- raw_connect(port, timeout)
-  writeBin(charToRaw(raw_request(paste0("/", query), c(
+  writeBin(charToRaw(raw_request(paste0(path, query), c(
     sprintf("Host: 127.0.0.1:%d", port),
     "Upgrade: websocket",
     "Connection: Upgrade",

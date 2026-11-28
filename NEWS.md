@@ -24,6 +24,8 @@
 - `/info` and `hgd_details()` report the actual package version (it said 2.1.3).
 - The token is compared in constant time.
 - The plot viewer works behind reverse proxies that serve it under a path prefix (code-server, VS Code remote, JupyterHub, RStudio Server viewer): API and WebSocket URLs are derived from the page address including its path (#200, likely #183).
+- The server also answers under any path prefix (`/absproxy/8888/plots`, and `/absproxy/8888/` for the WebSocket), so the viewer works without configuration behind reverse proxies that keep their prefix, such as code-server `/absproxy/<port>/`, `jupyter-server-proxy` `/proxy/absolute/<port>/` or nginx without prefix stripping.
+- `hgd(cors = TRUE)` sends `Access-Control-Allow-Headers: X-HTTPGD-TOKEN, *`: the token header by name, for browsers without wildcard support, and any other header. Before, it sent `Access-Control-Allow-Origin, *`.
 - `hgd_url(explicit = TRUE)` adds the `hgd={host}:{port}` parameter again, as documented (#253). `host` can also be a base URL with scheme and path prefix, e.g. `hgd_url(host = "https://example.com/proxy/8888")`.
 - The viewer accepts `?hgd=` values with a scheme (`http://`, `https://`, `ws://`, `wss://`); before, `?hgd=http://...` produced an invalid WebSocket URL. The page address is tried first, so a `hgd` host that is wrong for a proxied viewer no longer matters; `hgd` is used when no httpgd server answers at the page address.
 - The viewer reconnects automatically after the WebSocket connection drops, and falls back to polling when WebSockets do not get through but HTTP does (retrying the WebSocket every 5 minutes). While HTTP still answers, a failing WebSocket no longer shows "Connection lost".
