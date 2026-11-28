@@ -248,33 +248,25 @@ test_that("Device can be closed right after opening", {
 test_that("Closing the device with a request in flight does not hang", {
   skip_on_cran()
   skip_if_no_server_deps()
-  # Older unigd keeps waiting for the R thread while the device closes.
-  skip_if(
-    utils::packageVersion("unigd") < "0.2.0.9001",
-    "needs unigd >= 0.2.0.9001 (device calls fail once the device closes)"
-  )
   hgd(token = FALSE, silent = TRUE)
   plot(1:10)
   # Another process clears the plots in a loop; each request needs the R
   # thread.
-  script <- tempfile(fileext = ".R")
-  writeLines(c(
+  bg <- start_r_background(c(
+    "options(timeout = 2)",
     sprintf("u <- %s", deparse(hgd_url("clear"))),
-    "end <- Sys.time() + 6",
-    "while (Sys.time() < end) {",
+    "repeat {",
     "  try(suppressWarnings(readLines(url(u), warn = FALSE)), silent = TRUE)",
     "}"
-  ), script)
-  system2(file.path(R.home("bin"), "Rscript"), shQuote(script),
-    wait = FALSE, stdout = FALSE, stderr = FALSE
-  )
-  Sys.sleep(3)
+  ))
+  on.exit(stop_r_background(bg))
+  expect_false(is.na(r_background_pid(bg)))
+  Sys.sleep(1)
   # Keep the R thread busy without serving events so a request waits for it.
   m <- matrix(stats::runif(1e6), 1000)
   invisible(crossprod(m))
   dev.off()
   # R is still usable and later devices work.
-  Sys.sleep(1)
   hgd(token = FALSE, silent = TRUE)
   res <- fetch_get(hgd_url("state"))
   dev.off()
@@ -319,27 +311,30 @@ test_that("Requests while hgd() starts get 200 or 503", {
   port <- hgd_details()$port
   dev.off()
   out <- tempfile()
-  script <- tempfile(fileext = ".R")
-  writeLines(c(
+  bg <- start_r_background(c(
     sprintf("u <- 'http://127.0.0.1:%d/state'", port),
     sprintf("out <- %s", deparse(out)),
-    "end <- Sys.time() + 5",
-    "while (Sys.time() < end) {",
-    "  s <- tryCatch(curl::curl_fetch_memory(u)$status_code,",
+    "repeat {",
+    "  h <- curl::new_handle(timeout = 1, connecttimeout = 1)",
+    "  s <- tryCatch(curl::curl_fetch_memory(u, handle = h)$status_code,",
     "    error = function(e) NA_integer_)",
     "  if (!is.na(s)) cat(s, file = out, append = TRUE, fill = TRUE)",
     "}"
-  ), script)
-  system2(file.path(R.home("bin"), "Rscript"), shQuote(script),
-    wait = FALSE, stdout = FALSE, stderr = FALSE
-  )
-  Sys.sleep(2)
+  ))
+  on.exit(stop_r_background(bg))
+  expect_false(is.na(r_background_pid(bg)))
   for (i in seq_len(5)) {
     hgd(port = port, token = FALSE, silent = TRUE)
     Sys.sleep(0.2)
     dev.off()
   }
-  Sys.sleep(4)
+  hgd(port = port, token = FALSE, silent = TRUE)
+  # Wait for some answers from the last server.
+  end <- Sys.time() + 10
+  while (!file.exists(out) && Sys.time() < end) Sys.sleep(0.1)
+  Sys.sleep(0.5)
+  dev.off()
+  stop_r_background(bg)
   status <- if (file.exists(out)) scan(out, quiet = TRUE) else numeric()
   expect_true(length(status) > 0)
   expect_true(all(status %in% c(200, 503)))

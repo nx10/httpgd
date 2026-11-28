@@ -102,3 +102,41 @@ ws_read_text <- function(con) {
   }
   rawToChar(readBin(con, "raw", len))
 }
+
+# Runs R code in a background Rscript until stop_r_background() kills it.
+# Returns the file the process writes its PID to.
+start_r_background <- function(lines) {
+  pid_file <- tempfile()
+  script <- tempfile(fileext = ".R")
+  writeLines(c(
+    sprintf("writeLines(as.character(Sys.getpid()), %s)", deparse(pid_file)),
+    lines
+  ), script)
+  system2(file.path(R.home("bin"), "Rscript"), shQuote(script),
+    wait = FALSE, stdout = FALSE, stderr = FALSE
+  )
+  pid_file
+}
+
+r_background_pid <- function(pid_file, timeout = 30) {
+  end <- Sys.time() + timeout
+  repeat {
+    pid <- if (file.exists(pid_file)) {
+      suppressWarnings(as.integer(readLines(pid_file, warn = FALSE)))
+    }
+    if (length(pid) == 1 && !is.na(pid)) {
+      return(pid)
+    }
+    if (Sys.time() > end) {
+      return(NA_integer_)
+    }
+    Sys.sleep(0.1)
+  }
+}
+
+stop_r_background <- function(pid_file) {
+  pid <- r_background_pid(pid_file, timeout = 0)
+  if (!is.na(pid)) {
+    tools::pskill(pid)
+  }
+}
