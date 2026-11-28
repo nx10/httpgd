@@ -55,7 +55,7 @@
 #'
 #' @return No return value, called to initialize graphics device.
 #'
-#' @importFrom unigd ugd
+#' @importFrom unigd ugd ugd_web_fonts_css
 #' @export
 #'
 #' @examples

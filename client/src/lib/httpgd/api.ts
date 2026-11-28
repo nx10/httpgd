@@ -90,7 +90,9 @@ export async function fetchWebFonts(
   base: string,
   token?: string,
 ): Promise<string> {
-  return (await fetchOk(apiUrl(base, "fonts.css"), token)).text();
+  // 404: a server without the route, so without web fonts.
+  const res = await fetchOk(apiUrl(base, "fonts.css"), token, undefined, [404]);
+  return res.status === 404 ? "" : res.text();
 }
 
 // A plot as text, e.g. a portable SVG to inline.

@@ -59,6 +59,8 @@ export class Connection {
   private refresh: Promise<void> | null = null;
   private infoPending = false;
   private plotsPending = false;
+  // Until /fonts.css answered for this server.
+  private webFontsPending = false;
 
   // API base URL in use (ends in "/").
   base: string;
@@ -156,11 +158,13 @@ export class Connection {
                 return;
               }
               await this.updateRenderers(gen);
-              await this.updateWebFonts(gen);
+              this.webFontsPending = true;
               this.plotsPending = true;
             }
             if (this.plotsPending) {
               this.plotsPending = false;
+              // Before plots, so the first plot is shown in the right mode.
+              if (this.webFontsPending) await this.updateWebFonts(gen);
               await this.updatePlots(gen);
             }
           }
@@ -203,15 +207,16 @@ export class Connection {
     }
   }
 
-  // Before plots, so the first plot is shown in the right mode.
+  // On errors the mode stays as it is, and the next state retries.
   private async updateWebFonts(gen: number): Promise<void> {
-    let css = "";
     try {
-      css = await fetchWebFonts(this.base, this.token);
+      const css = await fetchWebFonts(this.base, this.token);
+      if (gen !== this.generation) return;
+      this.webFontsPending = false;
+      this.callbacks.onWebFontsChanged(css);
     } catch {
-      // no web fonts: plots are shown as images
+      // retried
     }
-    if (gen === this.generation) this.callbacks.onWebFontsChanged(css);
   }
 
   private async updatePlots(gen: number): Promise<void> {
@@ -368,7 +373,12 @@ export class Connection {
     // on this port, so plot ids and upids restart): refresh info first.
     if (!this.info || (state.id !== undefined && state.id !== this.info.id)) {
       this.refreshAll();
-    } else if (!old || old.upid !== state.upid || old.hsize !== state.hsize) {
+    } else if (
+      !old ||
+      old.upid !== state.upid ||
+      old.hsize !== state.hsize ||
+      this.webFontsPending
+    ) {
       this.requestPlots();
     }
   }

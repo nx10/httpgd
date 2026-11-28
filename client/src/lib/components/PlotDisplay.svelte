@@ -17,6 +17,7 @@
   let width = $state(0);
   let height = $state(0);
   let loading = $state(false);
+  let failed = $state(false);
 
   const plotUrl = $derived.by(() => {
     if (width === 0 || height === 0) return null;
@@ -46,9 +47,16 @@
     fetchPlotText(url, ctrl.signal)
       // The last plot stays until the new one is parsed.
       .then((text) => {
-        if (!stale) host.replaceChildren(parseSvg(text));
+        if (stale) return;
+        host.replaceChildren(parseSvg(text));
+        failed = false;
       })
-      .catch(() => {})
+      // Like a broken image; the next upid is a new URL, so it retries.
+      .catch(() => {
+        if (stale) return;
+        host.replaceChildren();
+        failed = true;
+      })
       .finally(() => {
         clearTimeout(timer);
         if (!stale) loading = false;
@@ -108,9 +116,15 @@
       bind:this={svgHost}
       role="img"
       aria-label="Plot"
-      class="flex h-full w-full items-center justify-center transition-opacity duration-150 *:max-h-full *:max-w-full"
+      class="inline-plot flex h-full w-full items-center justify-center transition-opacity duration-150 *:max-h-full *:max-w-full"
       class:opacity-80={loading}
     ></div>
+    {#if failed}
+      <ImageOff
+        class="absolute h-12 w-12 text-muted-foreground opacity-30"
+        aria-label="Failed to load plot"
+      />
+    {/if}
   {:else if hasPlot && plotUrl}
     <img
       bind:this={imageRef}
@@ -129,3 +143,22 @@
     </div>
   {/if}
 </div>
+
+<style>
+  /* Inherited into the inlined SVG: the values it has as an image */
+  .inline-plot {
+    font: initial;
+    font-feature-settings: normal;
+    font-variation-settings: normal;
+    letter-spacing: normal;
+    word-spacing: normal;
+    text-transform: none;
+    text-shadow: none;
+    text-rendering: auto;
+    -webkit-font-smoothing: auto;
+    -moz-osx-font-smoothing: auto;
+    fill: initial;
+    stroke: initial;
+    user-select: none;
+  }
+</style>

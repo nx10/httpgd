@@ -110,7 +110,7 @@
 
   // An inlined plot has no image: PNGs are drawn from the SVG as an image,
   // which has no fonts from URLs.
-  async function shownImage(): Promise<HTMLImageElement | null> {
+  function shownImage(): HTMLImageElement | Promise<HTMLImageElement> | null {
     if (plotImage) return plotImage;
     return plotSrc ? loadImage(plotSrc) : null;
   }
@@ -135,7 +135,7 @@
   }
 
   async function handleCopyPNG() {
-    const image = await shownImage().catch(() => null);
+    const image = shownImage();
     if (!image) return;
     const result = await copyPNG(image);
     if (result === "copied") {
