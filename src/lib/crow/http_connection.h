@@ -115,6 +115,11 @@ namespace crow
             {
                 parser_.done();
                 need_to_call_after_handlers_ = true;
+                // httpgd patch: the headers are not parsed yet, so the flags
+                // still hold the previous request's values. The rest of the
+                // request is not read: close after the response.
+                add_keep_alive_ = false;
+                close_connection_ = true;
                 complete_request();
             }
         }
@@ -310,19 +315,27 @@ namespace crow
         /// thread, and then closed by drain_and_close().
         void write_deferred()
         {
+            // Released when the connection is done with the response.
+            deferred_token_ = std::move(res.deferred_token);
             if (!adaptor_.is_open())
             {
+                deferred_token_.reset();
                 return;
             }
             if (res.is_static_type())
             {
-                do_write_static();
-                drain_and_close();
+                // httpgd never defers static files.
+                CROW_LOG_ERROR << this << " deferred static file responses are not supported";
+                adaptor_.close();
+                deferred_token_.reset();
                 return;
             }
             res_body_copy_.swap(res.body);
             buffers_.emplace_back(res_body_copy_.data(), res_body_copy_.size());
-            start_deadline();
+            // The idle deadline would cut off a large plot to a slow client;
+            // a write timeout still frees the connection from one that does
+            // not read.
+            start_write_deadline();
             auto self = this->shared_from_this();
             asio::async_write(
               adaptor_.socket(), buffers_,
@@ -333,12 +346,32 @@ namespace crow
                   self->parser_.clear();
                   if (ec)
                   {
+                      CROW_LOG_ERROR << self << " deferred response write failed: " << ec.message();
                       self->cancel_deadline_timer();
                       self->adaptor_.close();
+                      self->deferred_token_.reset();
                       return;
                   }
                   self->drain_and_close();
               });
+        }
+
+        /// httpgd patch: timeout of a deferred response's write, in ticks of
+        /// the task timer (seconds).
+        void start_write_deadline()
+        {
+            cancel_deadline_timer();
+            auto self = this->shared_from_this();
+            task_id_ = task_timer_.schedule(
+              [self] {
+                  if (!self->adaptor_.is_open())
+                  {
+                      return;
+                  }
+                  self->adaptor_.shutdown_readwrite();
+                  self->adaptor_.close();
+              },
+              60);
         }
 
         /// httpgd patch: after a deferred response, send FIN, then read and
@@ -349,6 +382,7 @@ namespace crow
         {
             if (!adaptor_.is_open())
             {
+                deferred_token_.reset();
                 return;
             }
             adaptor_.shutdown_write();
@@ -366,6 +400,7 @@ namespace crow
                   {
                       self->cancel_deadline_timer();
                       self->adaptor_.close();
+                      self->deferred_token_.reset();
                       return;
                   }
                   self->drain_input();
@@ -714,6 +749,7 @@ namespace crow
         bool continue_requested{};
         bool need_to_call_after_handlers_{};
         bool deferred_{}; // httpgd patch, see response_pending()
+        std::shared_ptr<void> deferred_token_; // httpgd patch, see write_deferred()
         bool need_to_start_read_after_complete_{};
         bool add_keep_alive_{};
 

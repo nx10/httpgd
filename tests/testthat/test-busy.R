@@ -141,7 +141,10 @@ test_that("a pipelined request after one that waits for R is not mixed up", {
     strrep("x", 20000)
   )), con)
   t0 <- Sys.time()
-  lines <- tryCatch(readLines(con, warn = FALSE), error = function(e) "error")
+  lines <- tryCatch(
+    readLines(con, warn = FALSE),
+    error = function(e) fail(paste("reading the response:", conditionMessage(e)))
+  )
   seconds <- as.numeric(Sys.time() - t0, units = "secs")
   # The whole first response, then a clean close (no reset).
   expect_lt(seconds, r_wait + 5)

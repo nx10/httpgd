@@ -186,6 +186,7 @@ namespace crow
             headers.clear();
             completed_ = false;
             file_info = static_file_info{};
+            deferred_token.reset();
         }
 
         /// Return a "Temporary Redirect" response.
@@ -325,6 +326,13 @@ namespace crow
     private:
         bool completed_{};
         std::function<void()> complete_request_handler_;
+
+    public:
+        /// httpgd patch: for a deferred response, released once the
+        /// connection is done with it (written and closed, or failed).
+        std::shared_ptr<void> deferred_token;
+
+    private:
         std::function<bool()> is_alive_helper_;
         static_file_info file_info;
     };

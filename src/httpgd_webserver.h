@@ -168,6 +168,17 @@ class WebServer
   };
 
   std::list<std::shared_ptr<PendingResponse>> m_pending;  // m_mtx_calls
+
+  // Deferred responses that Crow is still writing. Shared with the response
+  // tokens, which may outlive this object.
+  struct Writing
+  {
+    std::mutex mutex;
+    std::condition_variable cv;
+    int count{0};
+  };
+
+  std::shared_ptr<Writing> m_writing{std::make_shared<Writing>()};
   std::mutex m_mtx_start_error;
   std::string m_start_error;
   // Last member: joined before anything its tasks use is destroyed.

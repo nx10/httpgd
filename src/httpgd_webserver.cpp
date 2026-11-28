@@ -967,6 +967,32 @@ void WebServer::complete_pending(const std::shared_ptr<PendingResponse>& t_pendi
   }
   t_pending->done = true;
   auto& res = *t_pending->res;
+
+  // Counted until the connection has written the response and closed.
+  struct writing_token
+  {
+    explicit writing_token(std::shared_ptr<Writing> t_writing)
+        : writing(std::move(t_writing))
+    {
+      std::lock_guard<std::mutex> _(writing->mutex);
+      ++writing->count;
+    }
+
+    ~writing_token()
+    {
+      {
+        std::lock_guard<std::mutex> _(writing->mutex);
+        --writing->count;
+      }
+      writing->cv.notify_all();
+    }
+
+    writing_token(const writing_token&) = delete;
+    writing_token& operator=(const writing_token&) = delete;
+    std::shared_ptr<Writing> writing;
+  };
+
+  res.deferred_token = std::make_shared<writing_token>(m_writing);
   res.code = t_result.code;
   res.body = std::move(t_result.body);
   for (const auto& header : t_result.headers)
@@ -1182,6 +1208,12 @@ void WebServer::device_close()
       m_cv_calls.wait_for(lock, std::chrono::seconds(1),
                           [this]() { return m_pending.empty(); });
     }
+  }
+  {
+    // Deferred responses still being written need the IO threads.
+    std::unique_lock<std::mutex> lock(m_writing->mutex);
+    m_writing->cv.wait_for(lock, std::chrono::seconds(5),
+                           [this]() { return m_writing->count == 0; });
   }
   if (!stop_server())
   {
