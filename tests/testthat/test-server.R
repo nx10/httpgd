@@ -248,10 +248,10 @@ test_that("Device can be closed right after opening", {
 test_that("Closing the device with a request in flight does not hang", {
   skip_on_cran()
   skip_if_no_server_deps()
-  # unigd 0.2.0 keeps waiting for the R thread while the device closes.
+  # Older unigd keeps waiting for the R thread while the device closes.
   skip_if(
-    utils::packageVersion("unigd") <= "0.2.0",
-    "needs a unigd that fails device calls once the device is closing"
+    utils::packageVersion("unigd") < "0.2.0.9001",
+    "needs unigd >= 0.2.0.9001 (device calls fail once the device closes)"
   )
   hgd(token = FALSE, silent = TRUE)
   plot(1:10)
