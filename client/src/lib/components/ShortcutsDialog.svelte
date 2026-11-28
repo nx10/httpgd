@@ -39,9 +39,10 @@
           {#each s.keys as key, i (key)}
             {#if i > 0}<span class="text-muted-foreground">/</span>{/if}
             <kbd
-              class="bg-muted text-muted-foreground inline-flex min-w-[1.5rem] items-center justify-center rounded border px-1.5 py-0.5 font-mono text-xs"
-              >{key}</kbd
+              class="inline-flex min-w-[1.5rem] items-center justify-center rounded border bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
             >
+              {key}
+            </kbd>
           {/each}
         </span>
       {/each}

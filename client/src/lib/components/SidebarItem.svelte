@@ -21,7 +21,7 @@
 
 <div
   class="group relative w-full cursor-pointer overflow-hidden rounded-md border shadow-sm transition-all hover:shadow-md {selected
-    ? 'ring-primary ring-2'
+    ? 'ring-2 ring-primary'
     : ''}"
   role="button"
   tabindex="0"
@@ -44,7 +44,7 @@
   </div>
   <button
     type="button"
-    class="bg-background/80 text-muted-foreground hover:text-destructive absolute top-1 right-1 rounded-sm p-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+    class="absolute top-1 right-1 rounded-sm bg-background/80 p-0.5 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:text-destructive"
     onclick={(e: MouseEvent) => {
       e.stopPropagation();
       onremove();
