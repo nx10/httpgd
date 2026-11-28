@@ -20,6 +20,7 @@
 - Closing the device right after opening it no longer hangs.
 - Closing the device while a request that needs R (such as `/remove`, `/clear` or a re-render in `/plot`) is in progress no longer hangs R. New requests get 503 once the device is closing.
 - Closing one of several httpgd devices no longer leaves the others logging through a freed handler.
+- `/info` and `hgd_details()` report the actual package version (it said 2.1.3).
 
 # httpgd 2.1.4
 

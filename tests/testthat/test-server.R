@@ -289,3 +289,18 @@ test_that("Closing one of two devices keeps the other working", {
   dev.off(first)
   expect_equal(status, rep(200, 5))
 })
+
+test_that("Server version matches the package version", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  skip_if_not_installed("jsonlite")
+  hgd(token = FALSE, silent = TRUE)
+  res <- fetch_get(hgd_url("info"))
+  dev.off()
+  info <- jsonlite::fromJSON(httr::content(res, as = "text"))
+  # Update src/httpgd_version.h together with DESCRIPTION.
+  expect_equal(
+    info$version,
+    paste("httpgd", utils::packageVersion("httpgd"))
+  )
+})
