@@ -2,8 +2,16 @@
 #include "httpgd_webserver.h"
 
 #define CROW_MAIN
+#include <R_ext/Print.h>
+#include <chrono>
+#include <cmath>
 #include <compat/optional.hpp>
+#include <condition_variable>
+#include <cstring>
 #include <memory>
+#include <stdexcept>
+#include <utility>
+#include <vector>
 
 #include <crow.h>
 #include <fmt/format.h>
@@ -18,6 +26,13 @@ namespace web
 namespace
 {
 const char* HTTPGD_CLIENT_INFO = "httpgd " HTTPGD_VERSION;
+
+// /plot limits: width and height in pixels, zoom as scale factor. The area
+// cap bounds raster memory (4 bytes per pixel).
+constexpr int PLOT_SIZE_MAX = 10000;
+constexpr long long PLOT_AREA_MAX = 50000000;
+constexpr double PLOT_ZOOM_MIN = 0.01;
+constexpr double PLOT_ZOOM_MAX = 100;
 
 inline crow::json::wvalue device_state_json(const unigd_device_state& state)
 {
@@ -75,6 +90,104 @@ inline std::experimental::optional<UNIGD_PLOT_ID> req_find_id(unigd_api_v1* api,
   return re;
 }
 
+// A single file name in the www directory: [A-Za-z0-9._-], no leading dot.
+// Rejects separators, "..", drive letters and absolute paths.
+bool is_static_file_name(const std::string& name)
+{
+  if (name.empty() || name.size() > 255 || name[0] == '.')
+  {
+    return false;
+  }
+  for (const char c : name)
+  {
+    const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                    (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+    if (!ok)
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Content-Disposition for a client supplied file name. Drops control
+// characters (no header injection) and replaces quotes, backslashes and path
+// separators. Non-ASCII names get an RFC 5987 filename* next to the ASCII
+// fallback.
+std::string content_disposition(const std::string& name)
+{
+  std::string ascii;
+  std::string utf8;
+  bool non_ascii = false;
+  for (const char ch : name)
+  {
+    const auto c = static_cast<unsigned char>(ch);
+    if (c < 0x20 || c == 0x7f)
+    {
+      continue;
+    }
+    const char safe = (c == '"' || c == '\\' || c == '/' || c == ':') ? '_' : ch;
+    utf8 += safe;
+    if (c < 0x80)
+    {
+      ascii += safe;
+    }
+    else
+    {
+      non_ascii = true;
+      if (c >= 0xc0)  // one '_' per UTF-8 sequence
+      {
+        ascii += '_';
+      }
+    }
+  }
+  if (ascii.size() > 255)
+  {
+    ascii.resize(255);
+  }
+  if (ascii.empty())
+  {
+    ascii = "plot";
+  }
+  std::string value = "attachment; filename=\"" + ascii + "\"";
+  if (non_ascii)
+  {
+    static const char hex[] = "0123456789ABCDEF";
+    value += "; filename*=UTF-8''";
+    for (const char ch : utf8)
+    {
+      const auto c = static_cast<unsigned char>(ch);
+      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+          std::strchr("!#$&+-.^_`|~", c) != nullptr)
+      {
+        value += ch;
+      }
+      else
+      {
+        value += '%';
+        value += hex[c >> 4];
+        value += hex[c & 0xf];
+      }
+    }
+  }
+  return value;
+}
+
+// The content comparison is constant time; only the length can leak.
+bool equal_constant_time(const std::string& a, const std::string& b)
+{
+  if (a.size() != b.size())
+  {
+    return false;
+  }
+  unsigned char diff = 0;
+  for (std::size_t i = 0; i < a.size(); ++i)
+  {
+    diff |= static_cast<unsigned char>(a[i] ^ b[i]);
+  }
+  return diff == 0;
+}
+
 }  // namespace
 
 void HttpgdLogHandler::log(std::string message, crow::LogLevel level)
@@ -128,12 +241,11 @@ std::string HttpgdLogHandler::timestamp()
   return std::string(date, date + sz);
 }
 
-void WebServer::TokenGuard::before_handle(crow::request& req, crow::response& res,
-                                          context& ctx)
+bool WebServer::TokenGuard::valid(const crow::request& req) const
 {
   if (!m_use_token)
   {
-    return;
+    return true;
   }
   std::experimental::optional<std::string> user_token = std::experimental::nullopt;
   const auto f_header_token = req.headers.find("X-HTTPGD-TOKEN");
@@ -145,8 +257,13 @@ void WebServer::TokenGuard::before_handle(crow::request& req, crow::response& re
   {
     user_token = param_to<std::string>(req.url_params.get("token"));
   }
+  return user_token && equal_constant_time(*user_token, m_token);
+}
 
-  if (!user_token || (user_token.value() != m_token))
+void WebServer::TokenGuard::before_handle(crow::request& req, crow::response& res,
+                                          context& ctx)
+{
+  if (!valid(req))
   {
     res.code = crow::UNAUTHORIZED;
     res.end();
@@ -159,8 +276,18 @@ void WebServer::TokenGuard::after_handle(crow::request& req, crow::response& res
 }
 
 WebServer::WebServer(const HttpgdServerConfig& t_conf)
-    : m_conf(t_conf), m_app(), m_mtx_update_subs(), m_update_subs()
+    : m_api(ugd::api), m_conf(t_conf), m_app(), m_mtx_update_subs(), m_update_subs()
 {
+  // Crow's log handler is global: install one that outlives every server,
+  // once, before any server thread logs.
+  static HttpgdLogHandler log_handler;
+  static const bool log_handler_set = []()
+  {
+    crow::logger::setHandler(&log_handler);
+    return true;
+  }();
+  (void)log_handler_set;
+
   m_client.close = [](void* client_data)
   {
     static_cast<WebServer*>(client_data)->device_close();
@@ -179,21 +306,45 @@ WebServer::WebServer(const HttpgdServerConfig& t_conf)
   };
 }
 
+bool WebServer::start()
+{
+  m_server_thread = std::thread(&WebServer::run, this);
+  m_running = wait_for_start();
+  return m_running;
+}
+
 bool WebServer::attach(int devnum)
 {
-  if (m_api == nullptr)
+  const auto handle =
+      m_api->device_attach(devnum, &m_client, ugd::httpgd_client_id, this);
   {
-    m_api = ugd::api;
+    std::lock_guard<std::mutex> _(m_mtx_calls);
+    m_ugd_handle = handle;
   }
+  return handle != nullptr;
+}
 
-  m_ugd_handle = m_api->device_attach(devnum, &m_client, ugd::httpgd_client_id, this);
-
-  return m_ugd_handle != nullptr;
+bool WebServer::shutdown()
+{
+  if (!stop_server())
+  {
+    abandon();
+    return false;
+  }
+  if (m_server_thread.joinable())
+  {
+    m_server_thread.join();
+  }
+  return true;
 }
 
 std::string WebServer::status_info()
 {
-  const auto ws_count = m_update_subs.size();
+  std::size_t ws_count;
+  {
+    std::lock_guard<std::mutex> _(m_mtx_update_subs);
+    ws_count = m_update_subs.size();
+  }
   return fmt::format("unigd: {}; httpgd: " HTTPGD_VERSION "; WebSocket connections: {}",
                      m_api->info(), ws_count);
 }
@@ -228,23 +379,27 @@ crow::json::wvalue WebServer::state_json(const unigd_device_state& state)
 
 unsigned short WebServer::port()
 {
-  m_app.wait_for_server_start();
-  return m_app.port();
+  // Attached servers have started already (see start()).
+  return m_running ? m_app.port() : 0;
 }
 
 void WebServer::device_start()
 {
-  m_server_thread = std::thread(&WebServer::run, this);
+  // The server is started before attaching, so bind failures are reported
+  // without leaving a client attached to the device.
 }
 
-void WebServer::run()
+void WebServer::setup()
 {
-  crow::logger::setHandler(&m_log_handler);
-
+  auto& cors = m_app.get_middleware<crow::CORSHandler>();
   if (m_conf.cors)
   {
-    auto& cors = m_app.get_middleware<crow::CORSHandler>();
     cors.global().headers("Access-Control-Allow-Origin", "*");
+  }
+  else
+  {
+    // CORSHandler sends "*" headers by default
+    cors.global().ignore();
   }
 
   if (m_conf.use_token)
@@ -271,9 +426,14 @@ void WebServer::run()
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
           [&]()
           {
+            DeviceCall call(*this);
+            if (!call)
+            {
+              return crow::response(crow::status::SERVICE_UNAVAILABLE);
+            }
             if (m_api)
             {
-              const auto state = m_api->device_state(m_ugd_handle);
+              const auto state = m_api->device_state(call.handle());
               return crow::response(state_json(state));
             }
             return crow::response(crow::status::NOT_FOUND);
@@ -312,6 +472,11 @@ void WebServer::run()
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
           [&](const crow::request& req)
           {
+            DeviceCall call(*this);
+            if (!call)
+            {
+              return crow::response(crow::status::SERVICE_UNAVAILABLE);
+            }
             const auto p_index = param_to<int>(req.url_params.get("index"));
             const auto p_limit = param_to<int>(req.url_params.get("limit"));
 
@@ -319,7 +484,7 @@ void WebServer::run()
             {
               UNIGD_FIND_HANDLE find_handle;
               unigd_find_results qr;
-              find_handle = m_api->device_plots_find(m_ugd_handle, p_index.value_or(0),
+              find_handle = m_api->device_plots_find(call.handle(), p_index.value_or(0),
                                                      p_limit.value_or(0), &qr);
 
               std::vector<crow::json::wvalue> plot_list;
@@ -342,12 +507,34 @@ void WebServer::run()
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
           [&](const crow::request& req)
           {
-            const auto p_width = param_to<int>(req.url_params.get("width"));
-            const auto p_height = param_to<int>(req.url_params.get("height"));
+            DeviceCall call(*this);
+            if (!call)
+            {
+              return crow::response(crow::status::SERVICE_UNAVAILABLE);
+            }
+            const char* q_width = req.url_params.get("width");
+            const char* q_height = req.url_params.get("height");
+            const char* q_zoom = req.url_params.get("zoom");
+            const auto p_width = param_to<int>(q_width);
+            const auto p_height = param_to<int>(q_height);
+            const auto p_zoom = param_to<double>(q_zoom);
+            const auto valid_size = [](const std::experimental::optional<int>& v)
+            {
+              return v && *v >= 1 && *v <= PLOT_SIZE_MAX;
+            };
+            if ((q_width && !valid_size(p_width)) ||
+                (q_height && !valid_size(p_height)) ||
+                (q_zoom && !(p_zoom && std::isfinite(*p_zoom) &&
+                             *p_zoom >= PLOT_ZOOM_MIN && *p_zoom <= PLOT_ZOOM_MAX)) ||
+                (p_width && p_height &&
+                 static_cast<long long>(*p_width) * *p_height > PLOT_AREA_MAX))
+            {
+              return crow::response(crow::status::BAD_REQUEST);
+            }
             double width, height, zoom;
             if (p_width && p_height)
             {
-              zoom = param_to<double>(req.url_params.get("zoom")).value_or(1);
+              zoom = p_zoom.value_or(1);
               width = (*p_width) / zoom;
               height = (*p_height) / zoom;
             }
@@ -357,7 +544,7 @@ void WebServer::run()
               width = p_width.value_or(-1);
               height = p_height.value_or(-1);
             }
-            const auto p_found = req_find_id(m_api, m_ugd_handle, req);
+            const auto p_found = req_find_id(m_api, call.handle(), req);
             // No id or index selects the last plot; a given one must match
             if (!p_found && (req.url_params.get("id") || req.url_params.get("index")))
             {
@@ -378,8 +565,9 @@ void WebServer::run()
               }
 
               unigd_render_access render;
-              auto render_handle = m_api->device_render_create(
-                  m_ugd_handle, p_renderer.c_str(), p_id, {width, height, zoom}, &render);
+              auto render_handle =
+                  m_api->device_render_create(call.handle(), p_renderer.c_str(), p_id,
+                                              {width, height, zoom}, &render);
 
               if (!render_handle)
               {
@@ -394,8 +582,7 @@ void WebServer::run()
 
               if (p_download)
               {
-                res.add_header("Content-Disposition",
-                               fmt::format("attachment; filename=\"{}\"", *p_download));
+                res.add_header("Content-Disposition", content_disposition(*p_download));
               }
               return res;
             }
@@ -416,16 +603,21 @@ void WebServer::run()
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
           [&](const crow::request& req)
           {
-            const auto p_id = req_find_id(m_api, m_ugd_handle, req);
+            DeviceCall call(*this);
+            if (!call)
+            {
+              return crow::response(crow::status::SERVICE_UNAVAILABLE);
+            }
+            const auto p_id = req_find_id(m_api, call.handle(), req);
             if (!p_id)
             {
               return crow::response(crow::status::NOT_FOUND);
             }
             if (m_api)
             {
-              if (m_api->device_plots_remove(m_ugd_handle, *p_id))
+              if (m_api->device_plots_remove(call.handle(), *p_id))
               {
-                const auto state = m_api->device_state(m_ugd_handle);
+                const auto state = m_api->device_state(call.handle());
                 return crow::response(state_json(state));
               }
             }
@@ -436,19 +628,28 @@ void WebServer::run()
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
           [&]()
           {
+            DeviceCall call(*this);
+            if (!call)
+            {
+              return crow::response(crow::status::SERVICE_UNAVAILABLE);
+            }
             if (!m_api)
             {
               return crow::response(crow::status::INTERNAL_SERVER_ERROR);
             }
-            if (m_api->device_plots_clear(m_ugd_handle))
+            if (m_api->device_plots_clear(call.handle()))
             {
-              const auto state = m_api->device_state(m_ugd_handle);
+              const auto state = m_api->device_state(call.handle());
               return crow::response(state_json(state));
             }
             return crow::response(crow::status::NOT_FOUND);
           });
 
+  // Server to client only: clients need no more than control frames.
   CROW_WEBSOCKET_ROUTE(m_app, "/")
+      .max_payload(1024)
+      .onaccept([&](const crow::request& req, void** /*userdata*/)
+                { return m_app.get_middleware<TokenGuard>().valid(req); })
       .onopen(
           [&](crow::websocket::connection& conn)
           {
@@ -465,31 +666,26 @@ void WebServer::run()
             m_update_subs.erase(&conn);
           })
       .onmessage(
-          [&](crow::websocket::connection& /*conn*/, const std::string& data,
-              bool is_binary)
+          [&](crow::websocket::connection& /*conn*/, const std::string& /*data*/,
+              bool /*is_binary*/)
           {
-            std::lock_guard<std::mutex> _(m_mtx_update_subs);
-            for (auto u : m_update_subs)
-            {
-              if (is_binary)
-              {
-                u->send_binary(data);
-              }
-              else
-              {
-                u->send_text(data);
-              }
-            }
+            // Ignored: messages from one client are never forwarded to others.
           });
 
-  CROW_ROUTE(m_app,
-             "/<str>")  // No token guard so static resources can be included in html
+  // No token guard so static resources can be included in html
+  CROW_ROUTE(m_app, "/<str>")
   (
       [&](crow::response& res, std::string s)
       {
-        CROW_LOG_INFO << "static: " << s;
-        const auto filepath = std::string(m_conf.wwwpath) + "/" + s;
-        res.set_static_file_info_unsafe(filepath);
+        if (!is_static_file_name(s))
+        {
+          res.code = crow::NOT_FOUND;
+          res.end();
+          return;
+        }
+        // Checked name, so the path stays inside wwwpath (crow's sanitizing
+        // helper would mangle the absolute wwwpath on Windows).
+        res.set_static_file_info_unsafe(m_conf.wwwpath + "/" + s);
         res.end();
       });
 
@@ -499,28 +695,160 @@ void WebServer::run()
   // Use a fixed thread count instead of hardware_concurrency() to avoid
   // spawning excessive threads on high-core-count machines. Bump to 4 if
   // concurrent requests (e.g. sidebar thumbnails) become a bottleneck.
-  m_app.bindaddr(m_conf.host).port(m_conf.port).concurrency(2).run();
+  m_app.bindaddr(m_conf.host).port(m_conf.port).concurrency(2);
+}
+
+void WebServer::run()
+{
+  // An exception escaping this thread would terminate R.
+  try
+  {
+    setup();
+    asio::error_code ec;
+    asio::ip::make_address(m_conf.host, ec);
+    if (ec)
+    {
+      throw std::runtime_error(fmt::format("invalid host address \"{}\"", m_conf.host));
+    }
+    if (!m_closing)
+    {
+      m_app.run();
+    }
+  }
+  catch (const std::exception& e)
+  {
+    set_start_error(e.what());
+  }
+  catch (...)
+  {
+    set_start_error("unknown error");
+  }
+  m_server_done = true;
+}
+
+void WebServer::set_start_error(const std::string& t_error)
+{
+  std::lock_guard<std::mutex> _(m_mtx_start_error);
+  if (m_start_error.empty())
+  {
+    m_start_error = t_error;
+  }
+}
+
+std::string WebServer::start_error()
+{
+  std::lock_guard<std::mutex> _(m_mtx_start_error);
+  return m_start_error.empty() ? "unknown error" : m_start_error;
+}
+
+bool WebServer::wait_for_start()
+{
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!m_server_done)
+  {
+    if (m_app.wait_for_server_start(std::chrono::milliseconds(50)) ==
+        std::cv_status::no_timeout)
+    {
+      return true;
+    }
+    if (std::chrono::steady_clock::now() > deadline)
+    {
+      set_start_error("timed out waiting for the server to start");
+      return false;
+    }
+  }
+  return false;
+}
+
+bool WebServer::stop_server()
+{
+  m_closing = true;
+  // stop() is a no-op before the server exists, so wait until it is up or failed.
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!m_server_done)
+  {
+    if (m_app.wait_for_server_start(std::chrono::milliseconds(50)) ==
+        std::cv_status::no_timeout)
+    {
+      m_app.stop();
+      return true;
+    }
+    if (std::chrono::steady_clock::now() > deadline)
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+void WebServer::abandon()
+{
+  // The server thread neither started nor failed. Joining could block R
+  // forever, so leave the thread and this object behind.
+  REprintf("httpgd: server thread did not stop, leaving it running.\n");
+  if (m_server_thread.joinable())
+  {
+    m_server_thread.detach();
+  }
+}
+
+WebServer::DeviceCall::DeviceCall(WebServer& t_server) : m_server(t_server)
+{
+  std::lock_guard<std::mutex> _(m_server.m_mtx_calls);
+  m_handle = m_server.m_ugd_handle;
+  m_ok = m_handle != nullptr && !m_server.m_closing;
+  if (m_ok)
+  {
+    ++m_server.m_device_calls;
+  }
+}
+
+WebServer::DeviceCall::~DeviceCall()
+{
+  if (!m_ok)
+  {
+    return;
+  }
+  std::lock_guard<std::mutex> _(m_server.m_mtx_calls);
+  if (--m_server.m_device_calls == 0)
+  {
+    m_server.m_cv_calls.notify_all();
+  }
 }
 
 void WebServer::device_close()
 {
-  // for (auto u : m_update_subs)
-  //{
-  //   u->userdata();
-  // }
+  {
+    std::lock_guard<std::mutex> _(m_mtx_calls);
+    m_closing = true;
+  }
+  if (!stop_server())
+  {
+    // Never started, so no handler can use the device.
+    if (m_api && m_ugd_handle)
+    {
+      m_api->device_destroy(m_ugd_handle);
+      m_ugd_handle = nullptr;
+    }
+    abandon();
+    return;
+  }
 
-  m_app.stop();
+  // unigd stops waiting for the R thread (busy right here) once the device is
+  // closing, so handlers in flight return promptly.
+  {
+    std::unique_lock<std::mutex> lock(m_mtx_calls);
+    m_cv_calls.wait(lock, [this]() { return m_device_calls == 0; });
+  }
 
   if (m_server_thread.joinable())
   {
     m_server_thread.join();
   }
-
   if (m_api && m_ugd_handle)
   {
     m_api->device_destroy(m_ugd_handle);
   }
-
   delete this;  // attention!
 }
 
@@ -539,7 +867,12 @@ void WebServer::device_state_change()
   {
     return;
   }
-  const auto state = m_api->device_state(m_ugd_handle);
+  const UNIGD_HANDLE handle = m_ugd_handle;
+  if (!handle)
+  {
+    return;
+  }
+  const auto state = m_api->device_state(handle);
   broadcast_state(state);
 }
 

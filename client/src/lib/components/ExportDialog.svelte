@@ -11,6 +11,8 @@
   const MAX_SIZE = 10000;
   const MIN_ZOOM = 1;
   const MAX_ZOOM = 10000;
+  // Same limit as PLOT_AREA_MAX in the server.
+  const MAX_AREA = 50_000_000;
 
   let inputWidth = $state("800");
   let inputHeight = $state("600");
@@ -34,11 +36,18 @@
   const validWidth = $derived(validNum(inputWidth, MIN_SIZE, MAX_SIZE));
   const validHeight = $derived(validNum(inputHeight, MIN_SIZE, MAX_SIZE));
   const validZoom = $derived(validNum(inputZoom, MIN_ZOOM, MAX_ZOOM));
-  const allValid = $derived(validWidth && validHeight && validZoom && hasPlot);
+  const validArea = $derived(
+    !validWidth ||
+      !validHeight ||
+      parseInt(inputWidth) * parseInt(inputHeight) <= MAX_AREA,
+  );
+  const allValid = $derived(
+    validWidth && validHeight && validArea && validZoom && hasPlot,
+  );
 
   const previewUrl = $derived.by(() => {
     const plotId = plotsStore.currentPlotId;
-    if (!plotId || !validWidth || !validHeight || !validZoom) return null;
+    if (!plotId || !allValid) return null;
     return getPlotUrl(
       plotsStore.base,
       {
@@ -132,7 +141,8 @@
           max={MAX_SIZE}
           bind:value={inputWidth}
           disabled={!hasPlot}
-          class="bg-background h-9 w-20 rounded-md border px-3 text-sm {validWidth
+          class="bg-background h-9 w-20 rounded-md border px-3 text-sm {validWidth &&
+          validArea
             ? ''
             : 'border-destructive bg-destructive/10'}"
         />
@@ -143,7 +153,8 @@
           max={MAX_SIZE}
           bind:value={inputHeight}
           disabled={!hasPlot}
-          class="bg-background h-9 w-20 rounded-md border px-3 text-sm {validHeight
+          class="bg-background h-9 w-20 rounded-md border px-3 text-sm {validHeight &&
+          validArea
             ? ''
             : 'border-destructive bg-destructive/10'}"
         />
@@ -160,6 +171,11 @@
         />
         <span class="text-muted-foreground text-sm">%</span>
       </div>
+      {#if !validArea}
+        <p class="text-destructive w-full text-sm">
+          Width times height must be at most 50 megapixels.
+        </p>
+      {/if}
 
       <div class="flex items-center gap-2">
         <select

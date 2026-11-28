@@ -33,6 +33,23 @@
    `std::tuple<Middlewares...>` is not explicitly initialized in the
    constructor.
 
+7. **http_server.h:52** - `Server` constructor opens, binds and listens on
+   the acceptor itself and uses `SO_EXCLUSIVEADDRUSE` on Windows instead of
+   asio's default `SO_REUSEADDR`, which on Windows lets a second server bind
+   a port that is already in use. Other platforms keep `SO_REUSEADDR`.
+
+httpgd also builds Crow with `CROW_DISABLE_STATIC_DIR` (`src/Makevars*`), which
+removes the built-in `/static/<path>` route serving `static/` of the working
+directory.
+
+### Known issues in this version
+
+- `App::stop()` closes no WebSockets: 1.2.1.2 never registers connections
+  in `websockets_`. Destroying the server still closes their sockets, but
+  the `Connection` objects of WebSockets open at that point leak. Upstream
+  fixed this with shared_ptr connections (CrowCpp/Crow@9609ba21); revisit
+  when updating.
+
 ### Patches that were needed in older versions but are now fixed upstream
 
 - **json.h** `_LIBCPP_VERSION` preprocessor guard - fixed in v1.2.1.

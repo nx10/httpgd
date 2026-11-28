@@ -7,6 +7,7 @@
 #include <cpp11/logicals.hpp>
 #include <cpp11/raws.hpp>
 #include <cpp11/strings.hpp>
+#include <fmt/format.h>
 
 // #include <R_ext/GraphicsEngine.h>
 
@@ -25,6 +26,11 @@
   // wwwpath must be determined in R, because devtools overrides system.path
   // with a shim which results in an empty string *sometimes*.
 
+  if (port < 0 || port > 65535)
+  {
+    cpp11::stop("Invalid port: %d.", port);
+  }
+
   bool recording = true;
   bool use_token = token.length();
 
@@ -32,7 +38,38 @@
       host, port, wwwpath, cors, use_token, token, recording, silent, httpgd::rng::uuid(),
       title};
 
-  return (new httpgd::web::WebServer(conf))->attach(devnum);
+  if (httpgd::ugd::api == nullptr)
+  {
+    cpp11::stop("unigd not initialized.");
+  }
+  // Already attached: do not open a second listener.
+  if (httpgd::ugd::api->device_get(devnum, httpgd::ugd::httpgd_client_id) != nullptr)
+  {
+    return false;
+  }
+
+  auto* server = new httpgd::web::WebServer(conf);
+  // Start before attaching: a failed start leaves the device without client,
+  // so hgd_attach() can be retried.
+  if (!server->start())
+  {
+    const auto msg = fmt::format("Failed to start server on {}:{}: {}", host, port,
+                                 server->start_error());
+    if (server->shutdown())
+    {
+      delete server;
+    }
+    cpp11::stop("%s", msg.c_str());
+  }
+  if (!server->attach(devnum))
+  {
+    if (server->shutdown())
+    {
+      delete server;
+    }
+    return false;
+  }
+  return true;
 }
 
 [[cpp11::register]] cpp11::list httpgd_details_(int devnum)

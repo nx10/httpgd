@@ -10,6 +10,18 @@
 - `/plot` and `/remove` return 404 when the requested `index` or `id` matches no plot. Before, `/plot` served the last plot and `/remove?id=` with an unknown id removed the last plot.
 - `hgd_url()` errors on endpoints that are not a single string, plot ID or plot index. Query parameters in `...` override the generated `index` or `id`.
 - Server tests are skipped on CRAN.
+- The WebSocket endpoint now requires the security token like the HTTP endpoints (as `token` query parameter or `X-HTTPGD-TOKEN` header), and messages sent by one client are no longer forwarded to the other clients. The bundled client sends the token; so does vscode-R since 3.2.0. Clients that open the WebSocket without the token are rejected and have to poll instead.
+- The static file route only serves plain file names from the client directory. Before, on Windows, a path with `..\` could read files outside of it. Crow's default `/static/` route (files in a `static/` folder of the working directory) is disabled.
+- `hgd(cors = FALSE)`, the default, now sends no CORS headers. Before, `Access-Control-Allow-Origin: *` was sent regardless of `cors`.
+- Security tokens are drawn from the operating system's random source instead of a time-seeded generator, and `token = TRUE` now generates 16 instead of 8 characters.
+- The `download` file name of `/plot` is sanitized before it goes into the `Content-Disposition` header: control characters are removed, quotes, backslashes and path separators are replaced, and non-ASCII names are sent as RFC 5987 `filename*`.
+- `/plot` returns 400 for invalid sizes: `width` and `height` must be whole numbers from 1 to 10000 pixels with at most 50 megapixels in total, and `zoom` a number from 0.01 to 100. Before, `zoom = 0` or very large sizes could make R allocate huge buffers.
+- `hgd()` starts the server before attaching it to the device and errors with the reason when it cannot start (for example when the port is in use, or for an invalid `host` or `port`), instead of crashing R or returning a device without a server. A failed start leaves no server attached, so it can be retried on the same device. Requests that arrive before the device is attached get 503. On Windows a port that is already in use is no longer silently shared.
+- Closing the device right after opening it no longer hangs.
+- Closing the device while a request that needs R (such as `/remove`, `/clear` or a re-render in `/plot`) is in progress no longer hangs R. New requests get 503 once the device is closing, and requests in progress are given up by unigd. Requires unigd 0.2.0.9001 or later.
+- Closing one of several httpgd devices no longer leaves the others logging through a freed handler.
+- `/info` and `hgd_details()` report the actual package version (it said 2.1.3).
+- The token is compared in constant time.
 - The plot viewer works behind reverse proxies that serve it under a path prefix (code-server, VS Code remote, JupyterHub, RStudio Server viewer): API and WebSocket URLs are derived from the page address including its path (#200, likely #183).
 - `hgd_url(explicit = TRUE)` adds the `hgd={host}:{port}` parameter again, as documented (#253). `host` can also be a base URL with scheme and path prefix, e.g. `hgd_url(host = "https://example.com/proxy/8888")`.
 - The viewer accepts `?hgd=` values with a scheme (`http://`, `https://`, `ws://`, `wss://`); before, `?hgd=http://...` produced an invalid WebSocket URL. The page address is tried first, so a `hgd` host that is wrong for a proxied viewer no longer matters; `hgd` is used when no httpgd server answers at the page address.

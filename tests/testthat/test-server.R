@@ -175,3 +175,228 @@ test_that("Delete plot status", {
 
   dev.off()
 })
+
+test_that("Plot size and zoom are validated", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  plot.new()
+  status <- function(...) httr::status_code(fetch_get(hgd_url("plot", ...)))
+  ok <- c(
+    status(width = 400, height = 300),
+    status(width = 400, height = 300, zoom = 2),
+    status(width = 10000, height = 10, zoom = 0.01),
+    status(width = 400)
+  )
+  bad <- c(
+    status(width = 400, height = 300, zoom = 0),
+    status(width = 400, height = 300, zoom = -1),
+    status(width = 400, height = 300, zoom = "Inf"),
+    status(width = 400, height = 300, zoom = "NaN"),
+    status(width = 400, height = 300, zoom = "abc"),
+    status(width = 400, height = 300, zoom = 1000),
+    status(width = 0, height = 300),
+    status(width = -400, height = 300),
+    status(width = 10001, height = 300),
+    status(width = 400, height = "1000000000"),
+    status(width = "abc", height = 300),
+    status(width = 10000, height = 10000)
+  )
+  dev.off()
+  expect_equal(ok, rep(200, length(ok)))
+  expect_equal(bad, rep(400, length(bad)))
+})
+
+test_that("Port in use is an error and the running server keeps working", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  first <- dev.cur()
+  port <- hgd_details()$port
+  devs <- dev.list()
+  expect_error(
+    hgd(port = port, token = FALSE, silent = TRUE),
+    "Failed to start server"
+  )
+  devs_after <- dev.list()
+  res <- fetch_get(hgd_url("state", which = first))
+  dev.off(first)
+  expect_equal(devs_after, devs)
+  expect_equal(httr::status_code(res), 200)
+})
+
+test_that("Invalid host or port is an error", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  devs <- dev.list()
+  expect_error(hgd(host = "not-an-address", silent = TRUE), "invalid host")
+  expect_error(hgd(port = 70000, silent = TRUE), "Invalid port")
+  expect_equal(dev.list(), devs)
+})
+
+test_that("Device can be closed right after opening", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  devs <- dev.list()
+  for (i in seq_len(20)) {
+    hgd(silent = TRUE)
+    dev.off()
+  }
+  expect_equal(dev.list(), devs)
+})
+
+test_that("Closing the device with a request in flight does not hang", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  plot(1:10)
+  # Another process clears the plots in a loop; each request needs the R
+  # thread.
+  bg <- start_r_background(c(
+    "options(timeout = 2)",
+    sprintf("u <- %s", deparse(hgd_url("clear"))),
+    "repeat {",
+    "  try(suppressWarnings(readLines(url(u), warn = FALSE)), silent = TRUE)",
+    "}"
+  ))
+  on.exit(stop_r_background(bg))
+  expect_false(is.na(r_background_pid(bg)))
+  Sys.sleep(1)
+  # Keep the R thread busy without serving events so a request waits for it.
+  m <- matrix(stats::runif(1e6), 1000)
+  invisible(crossprod(m))
+  dev.off()
+  # R is still usable and later devices work.
+  hgd(token = FALSE, silent = TRUE)
+  res <- fetch_get(hgd_url("state"))
+  dev.off()
+  expect_equal(httr::status_code(res), 200)
+})
+
+test_that("Closing one of two devices keeps the other working", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  first <- dev.cur()
+  hgd(token = FALSE, silent = TRUE)
+  # The last server to start used to own the global log handler.
+  dev.off()
+  status <- vapply(seq_len(5), function(i) {
+    httr::status_code(fetch_get(hgd_url("state", which = first)))
+  }, numeric(1))
+  dev.off(first)
+  expect_equal(status, rep(200, 5))
+})
+
+test_that("Server version matches the package version", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  skip_if_not_installed("jsonlite")
+  hgd(token = FALSE, silent = TRUE)
+  res <- fetch_get(hgd_url("info"))
+  dev.off()
+  info <- jsonlite::fromJSON(httr::content(res, as = "text"))
+  # Update src/httpgd_version.h together with DESCRIPTION.
+  expect_equal(
+    info$version,
+    paste("httpgd", utils::packageVersion("httpgd"))
+  )
+})
+
+test_that("Requests while hgd() starts get 200 or 503", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  skip_if_not_installed("curl")
+  hgd(token = FALSE, silent = TRUE)
+  port <- hgd_details()$port
+  dev.off()
+  out <- tempfile()
+  bg <- start_r_background(c(
+    sprintf("u <- 'http://127.0.0.1:%d/state'", port),
+    sprintf("out <- %s", deparse(out)),
+    "repeat {",
+    "  h <- curl::new_handle(timeout = 1, connecttimeout = 1)",
+    "  s <- tryCatch(curl::curl_fetch_memory(u, handle = h)$status_code,",
+    "    error = function(e) NA_integer_)",
+    "  if (!is.na(s)) cat(s, file = out, append = TRUE, fill = TRUE)",
+    "}"
+  ))
+  on.exit(stop_r_background(bg))
+  expect_false(is.na(r_background_pid(bg)))
+  for (i in seq_len(5)) {
+    hgd(port = port, token = FALSE, silent = TRUE)
+    Sys.sleep(0.2)
+    dev.off()
+  }
+  hgd(port = port, token = FALSE, silent = TRUE)
+  # Wait for some answers from the last server.
+  end <- Sys.time() + 10
+  while (!file.exists(out) && Sys.time() < end) Sys.sleep(0.1)
+  Sys.sleep(0.5)
+  dev.off()
+  stop_r_background(bg)
+  status <- if (file.exists(out)) scan(out, quiet = TRUE) else numeric()
+  expect_true(length(status) > 0)
+  expect_true(all(status %in% c(200, 503)))
+})
+
+test_that("Port can be reused right after closing with clients connected", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  port <- hgd_details()$port
+  ws <- ws_open(port)
+  keep_alive <- raw_connect(port)
+  writeBin(charToRaw(raw_request(
+    "/state", sprintf("Host: 127.0.0.1:%d", port)
+  )), keep_alive)
+  first_line <- readLines(keep_alive, n = 1, warn = FALSE)
+  dev.off()
+  reopened <- tryCatch(
+    {
+      hgd(port = port, token = FALSE, silent = TRUE)
+      TRUE
+    },
+    error = function(e) conditionMessage(e)
+  )
+  if (isTRUE(reopened)) dev.off()
+  close(ws)
+  close(keep_alive)
+  expect_match(first_line, " 200 ")
+  expect_true(isTRUE(reopened), info = reopened)
+})
+
+test_that("hgd_attach() can be retried after a failed start", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  busy <- dev.cur()
+  port <- hgd_details()$port
+  unigd::ugd()
+  dev <- dev.cur()
+  expect_error(
+    hgd_attach(which = dev, port = port, silent = TRUE),
+    "Failed to start server"
+  )
+  expect_true(hgd_attach(which = dev, token = FALSE, silent = TRUE))
+  elapsed <- system.time(details <- hgd_details(dev))[["elapsed"]]
+  res <- fetch_get(hgd_url("state", which = dev))
+  dev.off(dev)
+  dev.off(busy)
+  expect_true(details$port > 0)
+  expect_lt(elapsed, 1)
+  expect_equal(httr::status_code(res), 200)
+})
+
+test_that("hgd_attach() on an attached device opens no second server", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  port <- hgd_details()$port
+  expect_false(hgd_attach(which = dev.cur(), token = FALSE, silent = TRUE))
+  same_port <- hgd_details()$port
+  res <- fetch_get(hgd_url("state"))
+  dev.off()
+  expect_equal(same_port, port)
+  expect_equal(httr::status_code(res), 200)
+})

@@ -35,7 +35,7 @@ When set to \code{TRUE}, CORS header will be set to \code{"*"}.}
 \item{token}{(Optional) security token. When set, all requests
 need to include a token to be allowed. (Either in a request header
 (\code{X-HTTPGD-TOKEN}) field or as a query parameter.)
-This parameter can be set to \code{TRUE} to generate a random 8 character
+This parameter can be set to \code{TRUE} to generate a random 16 character
 alphanumeric token. A random token of the specified length is generated
 when it is set to a number. \code{FALSE} deactivates the token.}
 

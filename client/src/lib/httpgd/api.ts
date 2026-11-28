@@ -111,9 +111,15 @@ export function getPlotUrl(
   if (req.id) url.searchParams.set("id", req.id);
   if (req.renderer) url.searchParams.set("renderer", req.renderer);
   if (req.width != null)
-    url.searchParams.set("width", Math.round(req.width).toString());
+    url.searchParams.set(
+      "width",
+      Math.max(1, Math.round(req.width)).toString(),
+    );
   if (req.height != null)
-    url.searchParams.set("height", Math.round(req.height).toString());
+    url.searchParams.set(
+      "height",
+      Math.max(1, Math.round(req.height)).toString(),
+    );
   if (req.zoom != null) url.searchParams.set("zoom", req.zoom.toString());
   if (req.download) url.searchParams.set("download", req.download);
   if (token) url.searchParams.set("token", token);

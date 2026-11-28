@@ -18,9 +18,9 @@ License: GPL (>= 2)
 Depends:
     R (>= 4.3.0)
 Imports: 
-    unigd (>= 0.2.0)
+    unigd (>= 0.2.0.9001)
 LinkingTo:
-    unigd,
+    unigd (>= 0.2.0.9001),
     cpp11 (>= 0.5.4),
     AsioHeaders (>= 1.28.2)
 Suggests:

@@ -224,7 +224,11 @@ export class Connection {
     const gen = this.generation;
 
     const manager = new WebSocketManager(
-      () => wsUrl(this.base),
+      () => {
+        const url = new URL(wsUrl(this.base));
+        if (this.token) url.searchParams.set("token", this.token);
+        return url.toString();
+      },
       (state) => {
         if (gen === this.generation) this.handleRemoteState(state);
       },

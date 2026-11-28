@@ -1,39 +1,39 @@
-
 #include "httpgd_rng.h"
 
-#include <chrono>
+#include <initializer_list>
 #include <random>
+#include <string>
 
 namespace httpgd
 {
 namespace rng
 {
+namespace
+{
+// Draws straight from the OS entropy source, no seeded PRNG in between.
+template <std::size_t N>
+std::string random_chars(const char (&alphabet)[N], int length)
+{
+  std::random_device rd;
+  std::uniform_int_distribution<int> dist(0, static_cast<int>(N) - 2);
+  std::string out(length, '\0');
+  for (int i = 0; i < length; ++i)
+  {
+    out[i] = alphabet[dist(rd)];
+  }
+  return out;
+}
+}  // namespace
+
 std::string uuid()
 {
-  const int uuidLength = 36;  // Including hyphens
-  std::string uuid;
-  uuid.reserve(uuidLength);
-
-  std::random_device rd;
-  std::mt19937 gen(rd());
-  std::uniform_int_distribution<> dis(0, 15);
-
-  auto randomByte = [&]()
+  static const char hex[] = "0123456789abcdef";
+  auto s = random_chars(hex, 32);
+  for (const int pos : {20, 16, 12, 8})
   {
-    const char hexChars[] = "0123456789abcdef";
-    return hexChars[dis(gen)];
-  };
-
-  for (int i = 0; i < 32; ++i)
-  {
-    if (i == 8 || i == 12 || i == 16 || i == 20)
-    {
-      uuid += '-';
-    }
-    uuid += randomByte();
+    s.insert(pos, 1, '-');
   }
-
-  return uuid;
+  return s;
 }
 
 std::string token(int length)
@@ -42,19 +42,7 @@ std::string token(int length)
       "0123456789"
       "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
       "abcdefghijklmnopqrstuvwxyz";
-  static auto rseed = static_cast<long unsigned int>(
-      std::chrono::high_resolution_clock::now().time_since_epoch().count());
-  static std::mt19937 generator(rseed);
-  static std::uniform_int_distribution<int> distribution{
-      0, static_cast<int>((sizeof(alphanum) / sizeof(alphanum[0])) - 2)};
-
-  std::string rand_str(length, '\0');
-  for (int i = 0; i < length; ++i)
-  {
-    rand_str[i] = alphanum[distribution(generator)];
-  }
-
-  return rand_str;
+  return random_chars(alphanum, length);
 }
 }  // namespace rng
 }  // namespace httpgd
