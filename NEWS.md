@@ -14,9 +14,10 @@
 - `hgd_url(explicit = TRUE)` adds the `hgd={host}:{port}` parameter again, as documented (#253). `host` can also be a base URL with scheme and path prefix, e.g. `hgd_url(host = "https://example.com/proxy/8888")`.
 - The viewer accepts `?hgd=` values with a scheme (`http://`, `https://`, `ws://`, `wss://`); before, `?hgd=http://...` produced an invalid WebSocket URL. If the `hgd` server is unreachable, it falls back to the page address.
 - The viewer reconnects automatically after the WebSocket connection drops, and falls back to polling when WebSockets do not get through but HTTP does.
+- Requests time out (5 s, or 30 s for requests that wait for R), so a stuck connection counts as lost instead of stalling updates.
 - In polling mode, the viewer reports the connection state correctly, keeps retrying after an outage, ignores responses from before a reconnect and never runs more than one `/state` or `/plots` request at a time.
 - Keyboard shortcuts no longer capture Ctrl or Cmd combinations (Cmd+D, Ctrl+C, Ctrl+S, browser zoom), and Alt+D (clear all plots) works on macOS.
-- Removing or clearing plots and downloading the SVG show an error message when the server request fails, instead of silently doing nothing or saving an error page.
+- Removing or clearing plots and downloading the SVG show an error message when the server request fails, instead of silently doing nothing or saving an error page. Clearing an empty history or removing an already removed plot is not an error.
 - Resizing the viewer waits for the size to settle (200 ms) before requesting a new render, instead of rendering on every resize step.
 - `hgd_watch()` no longer clears the plots on every interval while a watched file is missing.
 - The viewer accepts `websockets=0` (as documented) as well as `ws=0`, and `history=0` as well as `sidebar=0`; the documentation now names `ws=0`.

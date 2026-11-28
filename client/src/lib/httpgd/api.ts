@@ -16,9 +16,33 @@ function headers(token?: string): HeadersInit {
   return h;
 }
 
-async function fetchOk(url: URL, token?: string): Promise<Response> {
-  const res = await fetch(url, { headers: headers(token) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+// State reads are answered by the server thread; remove, clear and renders
+// wait for R, which can be busy.
+const READ_TIMEOUT = 5000;
+export const R_TIMEOUT = 30000;
+
+// A stuck request (half-open connection, sleeping laptop, proxy holding it)
+// must fail, or the serialized polls and refreshes stall behind it.
+export function timeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+  const ctrl = new AbortController();
+  setTimeout(() => ctrl.abort(), ms);
+  return ctrl.signal;
+}
+
+async function fetchOk(
+  url: URL,
+  token?: string,
+  timeout = READ_TIMEOUT,
+  okStatuses: number[] = [],
+): Promise<Response> {
+  const res = await fetch(url, {
+    headers: headers(token),
+    signal: timeoutSignal(timeout),
+  });
+  if (!res.ok && !okStatuses.includes(res.status)) {
+    throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+  }
   return res;
 }
 
@@ -65,11 +89,13 @@ export async function removePlot(
 ): Promise<void> {
   const url = apiUrl(base, "remove");
   url.searchParams.set("id", req.id);
-  await fetchOk(url, token);
+  // 404: already removed (e.g. a fast double delete).
+  await fetchOk(url, token, R_TIMEOUT, [404]);
 }
 
 export async function clearPlots(base: string, token?: string): Promise<void> {
-  await fetchOk(apiUrl(base, "clear"), token);
+  // 404: nothing to clear.
+  await fetchOk(apiUrl(base, "clear"), token, R_TIMEOUT, [404]);
 }
 
 export function getPlotUrl(
