@@ -13,10 +13,18 @@
   let { plotId, selected, onselect, onremove }: Props = $props();
 
   // Only the newest plot can still change (incremental drawing on the active
-  // page), so only its thumbnail follows the current upid. Older plots keep
-  // the upid from when they were last newest; keeping their URLs stable
-  // avoids refetching every thumbnail whenever a new plot arrives.
-  const thumbUrl = $derived(plotsStore.getThumbnailUrl(plotId));
+  // page), so only its thumbnail follows the current upid, once the updates
+  // settle. Older plots keep the upid from when they were last newest;
+  // keeping their URLs stable avoids refetching every thumbnail whenever a
+  // new plot arrives.
+  // The shared URL needs the main image's CORS mode, or the browser fetches
+  // it again. If it fails, the thumbnail falls back to the stored size.
+  let failedUrl = $state<string | null>(null);
+  const sharedUrl = $derived.by(() => {
+    const url = plotsStore.sharedThumbUrl(plotId);
+    return url !== failedUrl ? url : null;
+  });
+  const thumbUrl = $derived(sharedUrl ?? plotsStore.getThumbnailUrl(plotId));
 </script>
 
 <div
@@ -36,7 +44,11 @@
   <div class="bg-white">
     <img
       src={thumbUrl}
+      crossorigin={sharedUrl ? "anonymous" : undefined}
       alt="Plot thumbnail"
+      onerror={() => {
+        if (sharedUrl) failedUrl = sharedUrl;
+      }}
       loading="lazy"
       decoding="async"
       class="h-[12vw] min-h-[60px] w-full object-cover"
