@@ -1,8 +1,10 @@
 #ifndef __UNIGD_HTTPGD_WEBSERVER_H__
 #define __UNIGD_HTTPGD_WEBSERVER_H__
 
+#include <atomic>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <unordered_set>
 
@@ -61,6 +63,8 @@ class WebServer
   WebServer(const HttpgdServerConfig& t_config);
 
   bool attach(int devnum);
+  bool running() const;
+  std::string start_error();
 
   void device_start();
   void device_close();
@@ -87,9 +91,18 @@ class WebServer
   std::unordered_set<crow::websocket::connection*> m_update_subs;
   std::mutex m_mtx_title;
   std::thread m_server_thread;
+  bool m_running = false;
+  std::atomic<bool> m_server_done{false};
+  std::atomic<bool> m_closing{false};
+  std::mutex m_mtx_start_error;
+  std::string m_start_error;
 
   crow::json::wvalue state_json(const unigd_device_state& state);
+  void setup();
   void run();
+  bool wait_for_start();
+  void stop_server();
+  void set_start_error(const std::string& t_error);
 };
 }  // namespace web
 }  // namespace httpgd

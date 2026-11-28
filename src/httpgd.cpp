@@ -7,6 +7,7 @@
 #include <cpp11/logicals.hpp>
 #include <cpp11/raws.hpp>
 #include <cpp11/strings.hpp>
+#include <fmt/format.h>
 
 // #include <R_ext/GraphicsEngine.h>
 
@@ -25,6 +26,11 @@
   // wwwpath must be determined in R, because devtools overrides system.path
   // with a shim which results in an empty string *sometimes*.
 
+  if (port < 0 || port > 65535)
+  {
+    cpp11::stop("Invalid port: %d.", port);
+  }
+
   bool recording = true;
   bool use_token = token.length();
 
@@ -32,7 +38,20 @@
       host, port, wwwpath, cors, use_token, token, recording, silent, httpgd::rng::uuid(),
       title};
 
-  return (new httpgd::web::WebServer(conf))->attach(devnum);
+  auto* server = new httpgd::web::WebServer(conf);
+  if (!server->attach(devnum))
+  {
+    delete server;  // never attached, so never started
+    return false;
+  }
+  if (!server->running())
+  {
+    // The device owns the server now; closing the device cleans it up.
+    const auto msg = fmt::format("Failed to start server on {}:{}: {}", host, port,
+                                 server->start_error());
+    cpp11::stop("%s", msg.c_str());
+  }
+  return true;
 }
 
 [[cpp11::register]] cpp11::list httpgd_details_(int devnum)

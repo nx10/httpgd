@@ -16,6 +16,8 @@
 - Security tokens are drawn from the operating system's random source instead of a time-seeded generator, and `token = TRUE` now generates 16 instead of 8 characters.
 - The `download` file name of `/plot` is sanitized before it goes into the `Content-Disposition` header: control characters are removed, quotes, backslashes and path separators are replaced, and non-ASCII names are sent as RFC 5987 `filename*`.
 - `/plot` returns 400 for invalid sizes: `width` and `height` must be whole numbers from 1 to 10000 pixels and `zoom` a number from 0.01 to 100. Before, `zoom = 0` or very large sizes could make R allocate huge buffers.
+- `hgd()` waits for the server to start and errors with the reason when it cannot (for example when the port is in use, or for an invalid `host` or `port`), instead of crashing R or returning a device without a server. On Windows a port that is already in use is no longer silently shared.
+- Closing the device right after opening it no longer hangs.
 
 # httpgd 2.1.4
 

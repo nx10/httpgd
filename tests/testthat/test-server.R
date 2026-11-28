@@ -205,3 +205,41 @@ test_that("Plot size and zoom are validated", {
   expect_equal(ok, rep(200, length(ok)))
   expect_equal(bad, rep(400, length(bad)))
 })
+
+test_that("Port in use is an error and the running server keeps working", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  first <- dev.cur()
+  port <- hgd_details()$port
+  devs <- dev.list()
+  expect_error(
+    hgd(port = port, token = FALSE, silent = TRUE),
+    "Failed to start server"
+  )
+  devs_after <- dev.list()
+  res <- fetch_get(hgd_url("state", which = first))
+  dev.off(first)
+  expect_equal(devs_after, devs)
+  expect_equal(httr::status_code(res), 200)
+})
+
+test_that("Invalid host or port is an error", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  devs <- dev.list()
+  expect_error(hgd(host = "not-an-address", silent = TRUE), "invalid host")
+  expect_error(hgd(port = 70000, silent = TRUE), "Invalid port")
+  expect_equal(dev.list(), devs)
+})
+
+test_that("Device can be closed right after opening", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  devs <- dev.list()
+  for (i in seq_len(20)) {
+    hgd(silent = TRUE)
+    dev.off()
+  }
+  expect_equal(dev.list(), devs)
+})

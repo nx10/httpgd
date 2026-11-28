@@ -2,10 +2,13 @@
 #include "httpgd_webserver.h"
 
 #define CROW_MAIN
+#include <chrono>
 #include <cmath>
 #include <compat/optional.hpp>
+#include <condition_variable>
 #include <cstring>
 #include <memory>
+#include <stdexcept>
 
 #include <crow.h>
 #include <fmt/format.h>
@@ -329,9 +332,11 @@ unsigned short WebServer::port()
 void WebServer::device_start()
 {
   m_server_thread = std::thread(&WebServer::run, this);
+  // Report bind failures from hgd() instead of returning a dead server.
+  m_running = wait_for_start();
 }
 
-void WebServer::run()
+void WebServer::setup()
 {
   crow::logger::setHandler(&m_log_handler);
 
@@ -611,17 +616,94 @@ void WebServer::run()
   // Use a fixed thread count instead of hardware_concurrency() to avoid
   // spawning excessive threads on high-core-count machines. Bump to 4 if
   // concurrent requests (e.g. sidebar thumbnails) become a bottleneck.
-  m_app.bindaddr(m_conf.host).port(m_conf.port).concurrency(2).run();
+  m_app.bindaddr(m_conf.host).port(m_conf.port).concurrency(2);
+}
+
+void WebServer::run()
+{
+  // An exception escaping this thread would terminate R.
+  try
+  {
+    setup();
+    asio::error_code ec;
+    asio::ip::make_address(m_conf.host, ec);
+    if (ec)
+    {
+      throw std::runtime_error(fmt::format("invalid host address \"{}\"", m_conf.host));
+    }
+    if (!m_closing)
+    {
+      m_app.run();
+    }
+  }
+  catch (const std::exception& e)
+  {
+    set_start_error(e.what());
+  }
+  catch (...)
+  {
+    set_start_error("unknown error");
+  }
+  m_server_done = true;
+}
+
+void WebServer::set_start_error(const std::string& t_error)
+{
+  std::lock_guard<std::mutex> _(m_mtx_start_error);
+  if (m_start_error.empty())
+  {
+    m_start_error = t_error;
+  }
+}
+
+std::string WebServer::start_error()
+{
+  std::lock_guard<std::mutex> _(m_mtx_start_error);
+  return m_start_error.empty() ? "unknown error" : m_start_error;
+}
+
+bool WebServer::running() const
+{
+  return m_running;
+}
+
+bool WebServer::wait_for_start()
+{
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!m_server_done)
+  {
+    if (m_app.wait_for_server_start(std::chrono::milliseconds(50)) ==
+        std::cv_status::no_timeout)
+    {
+      return true;
+    }
+    if (std::chrono::steady_clock::now() > deadline)
+    {
+      set_start_error("timed out waiting for the server to start");
+      return false;
+    }
+  }
+  return false;
+}
+
+void WebServer::stop_server()
+{
+  m_closing = true;
+  // stop() is a no-op before the server exists, so wait until it is up or failed.
+  while (!m_server_done)
+  {
+    if (m_app.wait_for_server_start(std::chrono::milliseconds(50)) ==
+        std::cv_status::no_timeout)
+    {
+      m_app.stop();
+      return;
+    }
+  }
 }
 
 void WebServer::device_close()
 {
-  // for (auto u : m_update_subs)
-  //{
-  //   u->userdata();
-  // }
-
-  m_app.stop();
+  stop_server();
 
   if (m_server_thread.joinable())
   {
