@@ -35,6 +35,10 @@ export class Connection {
   private pollConnected = false;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private wsManager: WebSocketManager | null = null;
+  private refresh: Promise<void> | null = null;
+  private plotsPending = false;
+  private plotsSeq = 0;
+  private plotsApplied = 0;
 
   info?: InfoResponse;
   renderers: RendererResponse[] = [];
@@ -55,11 +59,8 @@ export class Connection {
   async connect(): Promise<void> {
     // Report the first state of a (possibly new) server unconditionally.
     this.lastState = undefined;
-    // Info before plots, so their URLs carry the server id.
-    if (await this.updateInfo()) {
-      await this.updateRenderers();
-      await this.updatePlots();
-    }
+    if (this.refresh) await this.refresh;
+    await this.refreshAll();
 
     if (this.allowWebsockets) {
       this.startWebSocket();
@@ -73,6 +74,34 @@ export class Connection {
     this.wsManager?.disconnect();
     this.wsManager = null;
     this.mode = ConnectionMode.NONE;
+  }
+
+  // Info before renderers and plots, so plot URLs carry the server id. Only
+  // one chain runs at a time; plot requests meanwhile join its last fetch.
+  private refreshAll(): Promise<void> {
+    if (!this.refresh) {
+      this.refresh = (async () => {
+        try {
+          if (!(await this.updateInfo())) return;
+          await this.updateRenderers();
+          do {
+            this.plotsPending = false;
+            await this.updatePlots();
+          } while (this.plotsPending);
+        } finally {
+          this.refresh = null;
+        }
+      })();
+    }
+    return this.refresh;
+  }
+
+  private requestPlots(): void {
+    if (this.refresh) {
+      this.plotsPending = true;
+    } else {
+      this.updatePlots();
+    }
   }
 
   private async updateInfo(): Promise<boolean> {
@@ -95,8 +124,12 @@ export class Connection {
   }
 
   async updatePlots(): Promise<void> {
+    const seq = ++this.plotsSeq;
     try {
       const plots = await fetchPlots(this.host, this.token);
+      // Drop a response that a newer one already overtook.
+      if (seq <= this.plotsApplied) return;
+      this.plotsApplied = seq;
       this.plots = plots;
       this.callbacks.onPlotsChanged(plots);
     } catch {
@@ -123,9 +156,13 @@ export class Connection {
       (connected) => {
         if (connected) {
           this.callbacks.onConnectionChanged(true);
-          // Refresh on reconnect
-          this.updateRenderers();
-          this.updatePlots();
+          // Refresh on reconnect, retrying info if it failed before.
+          if (!this.info) {
+            this.refreshAll();
+          } else {
+            this.updateRenderers();
+            this.requestPlots();
+          }
         } else {
           this.callbacks.onConnectionChanged(false);
           this.wsManager?.disconnect();
@@ -184,13 +221,9 @@ export class Connection {
     // Missing info (failed initial fetch) or a new server id (device restarted
     // on this port, so plot ids and upids restart): refresh info first.
     if (!this.info || (state.id !== undefined && state.id !== this.info.id)) {
-      this.updateInfo().then(async (ok) => {
-        if (!ok) return;
-        await this.updateRenderers();
-        await this.updatePlots();
-      });
+      this.refreshAll();
     } else if (!old || old.upid !== state.upid || old.hsize !== state.hsize) {
-      this.updatePlots();
+      this.requestPlots();
     }
   }
 }
