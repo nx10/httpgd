@@ -11,6 +11,7 @@
 - `hgd_url()` errors on endpoints that are not a single string, plot ID or plot index. Query parameters in `...` override the generated `index` or `id`.
 - Server tests are skipped on CRAN.
 - Keyboard shortcuts no longer capture Ctrl or Cmd combinations (Cmd+D, Ctrl+C, Ctrl+S, browser zoom), and Alt+D (clear all plots) works on macOS.
+- Resizing the viewer waits for the size to settle (200 ms) before requesting a new render, instead of rendering on every resize step.
 
 # httpgd 2.1.4
 

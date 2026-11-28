@@ -20,16 +20,34 @@
 
   const hasPlot = $derived(plotsStore.currentPlotId !== null);
 
+  // Every size change re-renders the plot on the server, so settle first.
+  const RESIZE_DEBOUNCE = 200;
+
   $effect(() => {
     if (!container) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const apply = (w: number, h: number) => {
+      width = w;
+      height = h;
+    };
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
-      width = entry.contentRect.width;
-      height = entry.contentRect.height;
+      const w = Math.round(entry.contentRect.width);
+      const h = Math.round(entry.contentRect.height);
+      clearTimeout(timer);
+      if (w === width && h === height) return;
+      if (width === 0 || height === 0) {
+        apply(w, h);
+      } else {
+        timer = setTimeout(() => apply(w, h), RESIZE_DEBOUNCE);
+      }
     });
     observer.observe(container);
-    return () => observer.disconnect();
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+    };
   });
 
   function onLoad() {
