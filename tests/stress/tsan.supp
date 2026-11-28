@@ -1,0 +1,13 @@
+# ThreadSanitizer suppressions for the stress test.
+#
+# TSan does not model std::atomic_thread_fence (gcc warns with -Wtsan).
+# unigd's page_store writes a page in place when no render holds it and
+# orders the renders' reads before those writes with an acquire fence (see
+# page_store::m_write()), so TSan reports the writes as races.
+race:unigd::page_store::add_dc
+race:unigd::page_store::fill
+race:unigd::page_store::clip
+race:unigd::page_store::clear
+# cairo (not instrumented) reuses internal objects across threads with
+# atomics that TSan does not see.
+race:libcairo.so

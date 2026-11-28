@@ -26,3 +26,4 @@
 ^CLAUDE\.md$
 VENDOR\.md$
 ^\.lintr$
+^tests/stress$

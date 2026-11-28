@@ -1,0 +1,111 @@
+# Randomized concurrency stress test (tests/stress). Runs weekly and on
+# manual dispatch, not on every push or PR: it takes a while and its
+# randomness would make PR checks flaky to read. Linux runs build unigd and
+# httpgd with AddressSanitizer + UBSan and with ThreadSanitizer.
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: 'Seconds per run'
+        default: '300'
+      unigd-ref:
+        description: 'unigd branch, tag or commit'
+        default: 'master'
+      seed:
+        description: 'Random seed (empty: random)'
+        default: ''
+
+name: Stress test
+
+permissions:
+  contents: read
+
+env:
+  DURATION: ${{ inputs.duration || '300' }}
+  UNIGD_REF: ${{ inputs.unigd-ref || 'master' }}
+  SEED: ${{ inputs.seed }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    name: linux (${{ matrix.sanitizer }})
+
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [asan, tsan]
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: httpgd
+
+      - uses: actions/checkout@v7
+        with:
+          repository: nx10/unigd
+          ref: ${{ env.UNIGD_REF }}
+          path: unigd
+
+      # TSan needs a smaller mmap randomization than the runner's default.
+      - name: Configure kernel for TSan
+        if: matrix.sanitizer == 'tsan'
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - name: Build image
+        run: docker build -t httpgd-stress httpgd/tests/stress
+
+      # SYS_PTRACE: gdb backtraces on hangs. seccomp: TSan may re-execute
+      # itself with ASLR disabled.
+      - name: Run stress test
+        run: |
+          mkdir -p out
+          docker run --rm --init --cap-add=SYS_PTRACE --security-opt seccomp=unconfined \
+            -v "$PWD/unigd:/src/unigd:ro" -v "$PWD/httpgd:/src/httpgd:ro" \
+            -v "$PWD/out:/out" httpgd-stress ${{ matrix.sanitizer }} \
+            --duration "$DURATION" ${SEED:+--seed "$SEED"}
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: stress-linux-${{ matrix.sanitizer }}
+          path: out
+          retention-days: 14
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    name: windows
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      # unigd from Remotes (master); unigd-ref applies to the Linux jobs.
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::ggplot2, local::.
+          dependencies: '"hard"'
+
+      - name: Run stress test
+        shell: bash
+        run: |
+          node tests/stress/run.mjs --duration "$DURATION" --out "$RUNNER_TEMP/stress" \
+            --r "$(Rscript -e 'cat(file.path(R.home("bin"), "R.exe"))')" ${SEED:+--seed "$SEED"}
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: stress-windows
+          path: ${{ runner.temp }}/stress
+          retention-days: 14
