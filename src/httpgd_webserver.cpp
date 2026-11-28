@@ -75,6 +75,26 @@ inline std::experimental::optional<UNIGD_PLOT_ID> req_find_id(unigd_api_v1* api,
   return re;
 }
 
+// A single file name in the www directory: [A-Za-z0-9._-], no leading dot.
+// Rejects separators, "..", drive letters and absolute paths.
+bool is_static_file_name(const std::string& name)
+{
+  if (name.empty() || name.size() > 255 || name[0] == '.')
+  {
+    return false;
+  }
+  for (const char c : name)
+  {
+    const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                    (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+    if (!ok)
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 void HttpgdLogHandler::log(std::string message, crow::LogLevel level)
@@ -479,14 +499,20 @@ void WebServer::run()
             // Ignored: messages from one client are never forwarded to others.
           });
 
-  CROW_ROUTE(m_app,
-             "/<str>")  // No token guard so static resources can be included in html
+  // No token guard so static resources can be included in html
+  CROW_ROUTE(m_app, "/<str>")
   (
       [&](crow::response& res, std::string s)
       {
-        CROW_LOG_INFO << "static: " << s;
-        const auto filepath = std::string(m_conf.wwwpath) + "/" + s;
-        res.set_static_file_info_unsafe(filepath);
+        if (!is_static_file_name(s))
+        {
+          res.code = crow::NOT_FOUND;
+          res.end();
+          return;
+        }
+        // Checked name, so the path stays inside wwwpath (crow's sanitizing
+        // helper would mangle the absolute wwwpath on Windows).
+        res.set_static_file_info_unsafe(m_conf.wwwpath + "/" + s);
         res.end();
       });
 

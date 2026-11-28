@@ -62,3 +62,54 @@ test_that("WebSocket messages are not relayed to other clients", {
   expect_false(grepl("forged", first, fixed = TRUE))
   expect_true(grepl("\"upid\"", first, fixed = TRUE))
 })
+
+test_that("Static files are served", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  port <- hgd_details()$port
+  status <- vapply(
+    c("/bundle.js", "/index.css", "/favicon.ico"),
+    function(p) raw_http_get(port, p)$status, integer(1)
+  )
+  dev.off()
+  expect_equal(unname(status), c(200L, 200L, 200L))
+})
+
+test_that("Static route does not leave the www directory", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(silent = TRUE)
+  port <- hgd_details()$port
+  paths <- c(
+    "/..\\DESCRIPTION",
+    "/..\\..\\httpgd\\DESCRIPTION",
+    "/..%5cDESCRIPTION",
+    "/..%2fDESCRIPTION",
+    "/..",
+    "/.%2e/DESCRIPTION",
+    "/C:DESCRIPTION"
+  )
+  res <- lapply(paths, function(p) raw_http_get(port, p))
+  dev.off()
+  for (i in seq_along(paths)) {
+    expect_true(res[[i]]$status %in% c(400L, 404L), info = paths[[i]])
+    found <- any(grepl("^Package: httpgd", res[[i]]$lines))
+    expect_false(found, info = paths[[i]])
+  }
+})
+
+test_that("No static route outside the www directory", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  td <- tempfile()
+  dir.create(file.path(td, "static"), recursive = TRUE)
+  writeLines("not public", file.path(td, "static", "file.txt"))
+  old_wd <- setwd(td)
+  on.exit(setwd(old_wd))
+  hgd(token = FALSE, silent = TRUE)
+  res <- raw_http_get(hgd_details()$port, "/static/file.txt")
+  dev.off()
+  expect_equal(res$status, 404L)
+  expect_false(any(grepl("not public", res$lines)))
+})
