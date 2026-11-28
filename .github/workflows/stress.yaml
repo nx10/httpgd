@@ -70,6 +70,11 @@ jobs:
             -v "$PWD/out:/out" httpgd-stress ${{ matrix.sanitizer }} \
             --duration "$DURATION" ${SEED:+--seed "$SEED"}
 
+      # The container writes as root, sanitizer logs with mode 600.
+      - name: Make logs readable
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" out || true
+
       - name: Upload logs
         if: failure()
         uses: actions/upload-artifact@v7
