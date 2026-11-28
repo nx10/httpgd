@@ -26,3 +26,24 @@ test_that("hgd_title() gets, sets and validates", {
   }
   expect_identical(hgd_title(), "second")
 })
+
+test_that("Non-httpgd devices error instead of crashing", {
+  grDevices::pdf(NULL)
+  dev <- dev.cur()
+  on.exit(dev.off(dev))
+  expect_error(hgd_details(), "not a httpgd device")
+  expect_error(hgd_title(), "not a httpgd device")
+  expect_error(hgd_title("x"), "not a httpgd device")
+  expect_error(hgd_url(), "not a httpgd device")
+  expect_error(hgd_details(which = as.integer(dev)), "not a httpgd device")
+  expect_error(hgd_details(which = 99), "not a httpgd device")
+  expect_error(hgd_details(which = NA), "device number")
+})
+
+test_that("unigd device without httpgd server errors", {
+  unigd::ugd()
+  dev <- dev.cur()
+  on.exit(dev.off(dev))
+  expect_error(hgd_details(), "httpgd client")
+  expect_error(hgd_title("x"), "httpgd client")
+})

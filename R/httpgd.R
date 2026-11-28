@@ -113,6 +113,7 @@ hgd_attach <- function(which = dev.cur(),
                        silent = getOption("httpgd.silent", FALSE),
                        title = getOption("httpgd.title", "httpgd")) {
   stop_if_invalid_title(title)
+  stop_if_not_unigd_device(which)
   tok <- if (is.character(token)) {
     token
   } else if (is.numeric(token)) {
@@ -181,6 +182,7 @@ hgd_print_welcome <- function(which) {
 #' dev.off()
 #' }
 hgd_details <- function(which = dev.cur()) {
+  stop_if_not_unigd_device(which)
   httpgd_details_(which)
 }
 
@@ -216,6 +218,7 @@ hgd_title <- function(title, which = dev.cur()) {
     return(hgd_details(which)$title)
   }
   stop_if_invalid_title(title)
+  stop_if_not_unigd_device(which)
   httpgd_title_(which, title)
   invisible(title)
 }
@@ -223,6 +226,22 @@ hgd_title <- function(title, which = dev.cur()) {
 stop_if_invalid_title <- function(title) {
   if (!is.character(title) || length(title) != 1 || is.na(title)) {
     stop("`title` must be a single non-NA character string.", call. = FALSE)
+  }
+}
+
+# The C++ side casts device data unchecked, so a non-unigd device crashes R.
+#' @importFrom grDevices dev.list
+stop_if_not_unigd_device <- function(which) {
+  if (!is.numeric(which) || length(which) != 1 || is.na(which)) {
+    stop("`which` must be a single device number.", call. = FALSE)
+  }
+  devs <- dev.list()
+  if (!identical(names(devs)[devs == which], "unigd")) {
+    stop(
+      sprintf("Device %d is not a httpgd device. ", as.integer(which)),
+      "(Start one by calling: `hgd()`)",
+      call. = FALSE
+    )
   }
 }
 
