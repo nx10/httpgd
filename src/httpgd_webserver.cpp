@@ -110,6 +110,25 @@ bool is_static_file_name(const std::string& name)
   return true;
 }
 
+// Routes reverse proxies that keep their path prefix (code-server
+// /absproxy/<port>/, jupyter-server-proxy /proxy/absolute/<port>/). Every
+// route is a single segment, so a longer path is routed by its last segment:
+// "/<prefix>/<name>" to "/<name>" and "/<prefix>/" to "/" (WebSocket). Other
+// paths stay as they are.
+void strip_path_prefix(std::string& url)
+{
+  const auto last = url.rfind('/');
+  if (last == 0 || last == std::string::npos || url[0] != '/')
+  {
+    return;
+  }
+  const auto name = url.substr(last + 1);
+  if (name.empty() || is_static_file_name(name))
+  {
+    url = "/" + name;
+  }
+}
+
 // Content-Disposition for a client supplied file name. Drops control
 // characters (no header injection) and replaces quotes, backslashes and path
 // separators. Non-ASCII names get an RFC 5987 filename* next to the ASCII
@@ -394,13 +413,15 @@ void WebServer::setup()
   auto& cors = m_app.get_middleware<crow::CORSHandler>();
   if (m_conf.cors)
   {
-    cors.global().headers("Access-Control-Allow-Origin", "*");
+    cors.global().origin("*").headers("X-HTTPGD-TOKEN");
   }
   else
   {
     // CORSHandler sends "*" headers by default
     cors.global().ignore();
   }
+
+  m_app.url_rewrite(strip_path_prefix);
 
   if (m_conf.use_token)
   {

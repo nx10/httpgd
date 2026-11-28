@@ -230,7 +230,19 @@ namespace crow
         /// \brief Process only the method and URL of a request and provide a route (or an error response)
         std::unique_ptr<routing_handle_result> handle_initial(request& req, response& res)
         {
+            // httpgd patch: optional url rewrite before routing
+            if (url_rewrite_) url_rewrite_(req.url);
             return router_.handle_initial(req, res);
+        }
+
+        /// rief Set a function that rewrites `req.url` before routing (httpgd patch)
+        ///
+        /// Set it before run(). The rewritten url is used for routing, WebSocket
+        /// upgrades and middleware; `req.raw_url` keeps the original.
+        self_t& url_rewrite(std::function<void(std::string&)> f)
+        {
+            url_rewrite_ = std::move(f);
+            return *this;
         }
 
         /// \brief Process the fully parsed request and generate a response for it
@@ -775,6 +787,7 @@ namespace crow
 
         std::chrono::milliseconds tick_interval_;
         std::function<void()> tick_function_;
+        std::function<void(std::string&)> url_rewrite_;
 
         std::tuple<Middlewares...> middlewares_;
 

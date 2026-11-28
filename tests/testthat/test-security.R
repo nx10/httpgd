@@ -127,6 +127,31 @@ test_that("No CORS headers unless cors = TRUE", {
   expect_equal(httr::status_code(res_off), 200)
   expect_false(any(grepl("^access-control-", names(httr::headers(res_off)))))
   expect_equal(httr::headers(res_on)[["access-control-allow-origin"]], "*")
+  expect_equal(
+    httr::headers(res_on)[["access-control-allow-headers"]],
+    "X-HTTPGD-TOKEN"
+  )
+})
+
+test_that("CORS preflight allows the token header", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(cors = TRUE, silent = TRUE)
+  port <- hgd_details()$port
+  preflight <- c(
+    "Origin: http://example.com",
+    "Access-Control-Request-Method: GET",
+    "Access-Control-Request-Headers: x-httpgd-token"
+  )
+  res <- raw_http_get(port, "/state", preflight, method = "OPTIONS")
+  res_prefix <- raw_http_get(port, "/x/y/state", preflight, method = "OPTIONS")
+  dev.off()
+  for (r in list(res, res_prefix)) {
+    lines <- sub("\r$", "", r$lines)
+    expect_true(r$status %in% c(200L, 204L))
+    expect_true("Access-Control-Allow-Origin: *" %in% lines)
+    expect_true("Access-Control-Allow-Headers: X-HTTPGD-TOKEN" %in% lines)
+  }
 })
 
 test_that("Generated tokens are alphanumeric and distinct", {

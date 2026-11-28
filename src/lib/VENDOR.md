@@ -38,6 +38,14 @@
    asio's default `SO_REUSEADDR`, which on Windows lets a second server bind
    a port that is already in use. Other platforms keep `SO_REUSEADDR`.
 
+8. **app.h:231** - Added `Crow::url_rewrite()`, a function that `handle_initial()`
+   applies to `req.url` before routing. Crow picks the route as soon as the
+   URL is parsed, before any middleware runs, so middleware cannot rewrite it.
+   The rewritten url is used for routing, WebSocket upgrades and middleware;
+   `req.raw_url` keeps the original. httpgd uses it to route requests from
+   reverse proxies that keep their path prefix (`strip_path_prefix()` in
+   `src/httpgd_webserver.cpp`).
+
 httpgd also builds Crow with `CROW_DISABLE_STATIC_DIR` (`src/Makevars*`), which
 removes the built-in `/static/<path>` route serving `static/` of the working
 directory.
