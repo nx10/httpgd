@@ -6,6 +6,7 @@ export interface StateResponse {
   hsize: number;
   active: boolean;
   title?: string;
+  id?: string;
 }
 
 export interface IdResponse {

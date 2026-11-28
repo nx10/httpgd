@@ -220,6 +220,7 @@ crow::json::wvalue WebServer::state_json(const unigd_device_state& state)
 {
   auto json = device_state_json(state);
   json["title"] = title();
+  json["id"] = m_conf.id;
   return json;
 }
 

@@ -52,14 +52,12 @@ export class Connection {
   }
 
   async connect(): Promise<void> {
-    try {
-      this.info = await fetchInfo(this.host, this.token);
-      // Before plots, so their URLs carry the server id.
-      this.callbacks.onInfoChanged(this.info);
+    // Report the first state of a (possibly new) server unconditionally.
+    this.lastState = undefined;
+    // Info before plots, so their URLs carry the server id.
+    if (await this.updateInfo()) {
       await this.updateRenderers();
       await this.updatePlots();
-    } catch {
-      // will retry via polling
     }
 
     if (this.allowWebsockets) {
@@ -74,6 +72,16 @@ export class Connection {
     this.wsManager?.disconnect();
     this.wsManager = null;
     this.mode = ConnectionMode.NONE;
+  }
+
+  private async updateInfo(): Promise<boolean> {
+    try {
+      this.info = await fetchInfo(this.host, this.token);
+      this.callbacks.onInfoChanged(this.info);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private async updateRenderers(): Promise<void> {
@@ -167,7 +175,15 @@ export class Connection {
       this.callbacks.onTitleChanged(state.title);
     }
 
-    if (!old || old.upid !== state.upid || old.hsize !== state.hsize) {
+    // Missing info (failed initial fetch) or a new server id (device restarted
+    // on this port, so plot ids and upids restart): refresh info first.
+    if (!this.info || (state.id !== undefined && state.id !== this.info.id)) {
+      this.updateInfo().then(async (ok) => {
+        if (!ok) return;
+        await this.updateRenderers();
+        await this.updatePlots();
+      });
+    } else if (!old || old.upid !== state.upid || old.hsize !== state.hsize) {
       this.updatePlots();
     }
   }
