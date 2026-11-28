@@ -242,7 +242,7 @@ stop_if_not_unigd_device <- function(which) {
   devs <- dev.list()
   if (!identical(names(devs)[devs == which], "unigd")) {
     stop(
-      sprintf("Device %d is not a httpgd device. ", as.integer(which)),
+      sprintf("Device %s is not a httpgd device. ", format(which)),
       "(Start one by calling: `hgd()`)",
       call. = FALSE
     )

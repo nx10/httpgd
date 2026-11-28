@@ -46,6 +46,9 @@ test_that("Non-httpgd devices error instead of crashing", {
   expect_error(hgd_details(which = as.integer(dev)), "not a httpgd device")
   expect_error(hgd_details(which = 99), "not a httpgd device")
   expect_error(hgd_details(which = NA), "device number")
+  expect_no_warning(
+    expect_error(hgd_details(which = Inf), "Device Inf is not")
+  )
 })
 
 test_that("unigd device without httpgd server errors", {
