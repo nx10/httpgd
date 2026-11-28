@@ -2,6 +2,7 @@
 #include "httpgd_webserver.h"
 
 #define CROW_MAIN
+#include <cmath>
 #include <compat/optional.hpp>
 #include <cstring>
 #include <memory>
@@ -19,6 +20,11 @@ namespace web
 namespace
 {
 const char* HTTPGD_CLIENT_INFO = "httpgd " HTTPGD_VERSION;
+
+// /plot limits: width and height in pixels, zoom as scale factor.
+constexpr int PLOT_SIZE_MAX = 10000;
+constexpr double PLOT_ZOOM_MIN = 0.01;
+constexpr double PLOT_ZOOM_MAX = 100;
 
 inline crow::json::wvalue device_state_json(const unigd_device_state& state)
 {
@@ -435,12 +441,27 @@ void WebServer::run()
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
           [&](const crow::request& req)
           {
-            const auto p_width = param_to<int>(req.url_params.get("width"));
-            const auto p_height = param_to<int>(req.url_params.get("height"));
+            const char* q_width = req.url_params.get("width");
+            const char* q_height = req.url_params.get("height");
+            const char* q_zoom = req.url_params.get("zoom");
+            const auto p_width = param_to<int>(q_width);
+            const auto p_height = param_to<int>(q_height);
+            const auto p_zoom = param_to<double>(q_zoom);
+            const auto valid_size = [](const std::experimental::optional<int>& v)
+            {
+              return v && *v >= 1 && *v <= PLOT_SIZE_MAX;
+            };
+            if ((q_width && !valid_size(p_width)) ||
+                (q_height && !valid_size(p_height)) ||
+                (q_zoom && !(p_zoom && std::isfinite(*p_zoom) &&
+                             *p_zoom >= PLOT_ZOOM_MIN && *p_zoom <= PLOT_ZOOM_MAX)))
+            {
+              return crow::response(crow::status::BAD_REQUEST);
+            }
             double width, height, zoom;
             if (p_width && p_height)
             {
-              zoom = param_to<double>(req.url_params.get("zoom")).value_or(1);
+              zoom = p_zoom.value_or(1);
               width = (*p_width) / zoom;
               height = (*p_height) / zoom;
             }

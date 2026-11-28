@@ -175,3 +175,33 @@ test_that("Delete plot status", {
 
   dev.off()
 })
+
+test_that("Plot size and zoom are validated", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  plot.new()
+  status <- function(...) httr::status_code(fetch_get(hgd_url("plot", ...)))
+  ok <- c(
+    status(width = 400, height = 300),
+    status(width = 400, height = 300, zoom = 2),
+    status(width = 10000, height = 10, zoom = 0.01),
+    status(width = 400)
+  )
+  bad <- c(
+    status(width = 400, height = 300, zoom = 0),
+    status(width = 400, height = 300, zoom = -1),
+    status(width = 400, height = 300, zoom = "Inf"),
+    status(width = 400, height = 300, zoom = "NaN"),
+    status(width = 400, height = 300, zoom = "abc"),
+    status(width = 400, height = 300, zoom = 1000),
+    status(width = 0, height = 300),
+    status(width = -400, height = 300),
+    status(width = 10001, height = 300),
+    status(width = 400, height = "1000000000"),
+    status(width = "abc", height = 300)
+  )
+  dev.off()
+  expect_equal(ok, rep(200, length(ok)))
+  expect_equal(bad, rep(400, length(bad)))
+})
