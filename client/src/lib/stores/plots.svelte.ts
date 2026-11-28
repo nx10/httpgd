@@ -11,6 +11,11 @@ class PlotsStore {
   page = $state(1);
   zoom = $state(SCALE_DEFAULT);
   title = $state("httpgd");
+  // Plot ids and upids restart with every device, so plot URLs include the
+  // server instance id to stay unique across restarts on the same port.
+  serverId = $state("");
+  // upid each plot had when it was last the newest plot.
+  private thumbUpids = $state.raw<Record<PlotId, string>>({});
 
   host = "";
   token?: string;
@@ -37,13 +42,47 @@ class PlotsStore {
     this.token = token;
   }
 
+  setServerId(id: string) {
+    if (id === this.serverId) return;
+    this.serverId = id;
+    this.thumbUpids = {};
+  }
+
   updatePlots(data: PlotsResponse) {
+    const upid = data.state.upid.toString();
+    // A plot can only have changed if it was newest since the last update,
+    // i.e. no plot after it survives; those take the current upid.
+    const current = new Set(data.plots.map((p) => p.id));
+    let lastKept = this.plots.length - 1;
+    while (lastKept >= 0 && !current.has(this.plots[lastKept].id)) lastKept--;
+    const unchanged = new Set(
+      this.plots.slice(0, Math.max(lastKept, 0)).map((p) => p.id),
+    );
+    const next: Record<PlotId, string> = {};
+    for (const p of data.plots) {
+      next[p.id] = unchanged.has(p.id) ? (this.thumbUpids[p.id] ?? upid) : upid;
+    }
+    this.thumbUpids = next;
+
     this.plots = data.plots;
-    this.upid = data.state.upid.toString();
+    this.upid = upid;
     this.page = data.plots.length;
     if (data.state.title !== undefined) {
       this.title = data.state.title;
     }
+  }
+
+  cacheKey(upid: string = this.upid): string {
+    return this.serverId ? `${this.serverId}-${upid}` : upid;
+  }
+
+  getThumbnailUrl(plotId: PlotId): string {
+    return getPlotUrl(
+      this.host,
+      { id: plotId },
+      this.token,
+      this.cacheKey(this.thumbUpids[plotId] ?? this.upid),
+    );
   }
 
   getPlotImageUrl(
@@ -57,7 +96,7 @@ class PlotsStore {
       this.host,
       { id, width, height, zoom: this.zoom },
       this.token,
-      this.upid,
+      this.cacheKey(),
     );
   }
 

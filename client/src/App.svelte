@@ -19,8 +19,12 @@
   import { downloadImgSVG, downloadImgPNG, copyPNG } from "$lib/utils/export";
   import { toggleMode } from "mode-watcher";
 
+  // Short inactive spells (ggsave(), png() + dev.off()) should not flicker.
+  const INACTIVE_DELAY = 1000;
+
   let plotImage: HTMLImageElement | null = $state(null);
   let connection: Connection;
+  let deviceInactiveTimer: ReturnType<typeof setTimeout> | undefined;
 
   $effect(() => {
     document.title = plotsStore.title;
@@ -39,12 +43,18 @@
       params.token,
       params.allowWebsockets,
       {
+        onInfoChanged(info) {
+          connectionStore.setInfo(info);
+          plotsStore.setServerId(info.id);
+          console.log("Connected to " + info.version);
+        },
         onPlotsChanged(plots) {
           plotsStore.updatePlots(plots);
         },
         onConnectionChanged(connected) {
           connectionStore.setConnected(connected);
           if (!connected) {
+            clearTimeout(deviceInactiveTimer);
             uiStore.showOverlay("Connection lost.", {
               label: "Reconnect",
               callback: () => handleReconnect(),
@@ -54,7 +64,15 @@
           }
         },
         onDeviceActiveChanged(active) {
-          connectionStore.setDeviceActive(active);
+          clearTimeout(deviceInactiveTimer);
+          if (active) {
+            connectionStore.setDeviceActive(true);
+          } else {
+            deviceInactiveTimer = setTimeout(
+              () => connectionStore.setDeviceActive(false),
+              INACTIVE_DELAY,
+            );
+          }
         },
         onRenderersChanged(renderers) {
           connectionStore.setRenderers(renderers);
@@ -65,24 +83,17 @@
       },
     );
 
-    connection.connect().then(() => {
-      if (connection.info) {
-        connectionStore.setInfo(connection.info);
-        console.log("Connected to " + connection.info.version);
-      }
-    });
+    connection.connect();
 
     return () => {
       connection.disconnect();
+      clearTimeout(deviceInactiveTimer);
     };
   });
 
   async function handleReconnect() {
     uiStore.showOverlay("Reconnecting\u2026");
     await connection.reconnect();
-    if (connection.info) {
-      connectionStore.setInfo(connection.info);
-    }
   }
 
   async function handleDownloadSVG() {
@@ -174,6 +185,16 @@
         onclear={handleClear}
       />
       <PlotDisplay bind:imageRef={plotImage} />
+      {#if connectionStore.showInactive && !uiStore.sidebarVisible}
+        <!-- The sidebar banner is hidden with the sidebar. -->
+        <div
+          class="pointer-events-none absolute bottom-2 left-2 z-10 flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-xs font-medium text-amber-600 backdrop-blur-sm dark:text-amber-400"
+          role="status"
+        >
+          <span class="h-2 w-2 shrink-0 rounded-full bg-amber-500"></span>
+          Device inactive
+        </div>
+      {/if}
     </div>
 
     <PlotSidebar />

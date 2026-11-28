@@ -2,7 +2,6 @@
   import X from "@lucide/svelte/icons/x";
   import type { PlotId } from "$lib/httpgd/types";
   import { plotsStore } from "$lib/stores/plots.svelte";
-  import { getPlotUrl } from "$lib/httpgd/api";
 
   interface Props {
     plotId: PlotId;
@@ -13,14 +12,11 @@
 
   let { plotId, selected, onselect, onremove }: Props = $props();
 
-  const thumbUrl = $derived(
-    getPlotUrl(
-      plotsStore.host,
-      { id: plotId },
-      plotsStore.token,
-      plotsStore.upid,
-    ),
-  );
+  // Only the newest plot can still change (incremental drawing on the active
+  // page), so only its thumbnail follows the current upid. Older plots keep
+  // the upid from when they were last newest; keeping their URLs stable
+  // avoids refetching every thumbnail whenever a new plot arrives.
+  const thumbUrl = $derived(plotsStore.getThumbnailUrl(plotId));
 </script>
 
 <div
@@ -41,6 +37,8 @@
     <img
       src={thumbUrl}
       alt="Plot thumbnail"
+      loading="lazy"
+      decoding="async"
       class="h-[12vw] min-h-[60px] w-full object-cover"
     />
   </div>

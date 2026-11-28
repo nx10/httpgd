@@ -6,6 +6,11 @@ class ConnectionStore {
   info = $state<InfoResponse | undefined>(undefined);
   renderers = $state<RendererResponse[]>([]);
 
+  // A lost connection takes priority over the inactive indicator.
+  get showInactive(): boolean {
+    return this.connected && !this.deviceActive;
+  }
+
   setConnected(value: boolean) {
     this.connected = value;
   }

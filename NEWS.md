@@ -1,5 +1,11 @@
 # httpgd (development version)
 
+- New `title` argument to `hgd()` (and option `httpgd.title`) and new `hgd_title()` to get or set the browser tab title of connected clients, useful to tell several R sessions apart (#232, @r2evans).
+- An inactive device is shown as a small "Device inactive" banner in the history sidebar (or a badge when the sidebar is hidden) instead of an overlay that blocks the plot view (#233, @r2evans).
+- Adding a plot no longer refetches every history thumbnail; only the newest plot, which can still change, is reloaded (#260, @r2evans).
+- Thumbnails no longer go stale when an older plot becomes the newest again or when a device is restarted on the same port.
+- `hgd()` validates `title` before opening the device, so an invalid title no longer leaves an orphaned device behind.
+- `hgd_details()`, `hgd_title()` and other `hgd_*()` functions now error instead of crashing R when the target device is not a httpgd device.
 - `hgd_url()` with a numeric plot index or a plot ID from `unigd::ugd_id()` now links to the rendered plot instead of a missing page (#252).
 - `/plot` and `/remove` return 404 when the requested `index` or `id` matches no plot. Before, `/plot` served the last plot and `/remove?id=` with an unknown id removed the last plot.
 - `hgd_url()` errors on endpoints that are not a single string, plot ID or plot index. Query parameters in `...` override the generated `index` or `id`.
