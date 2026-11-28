@@ -21,7 +21,6 @@
 
   let plotImage: HTMLImageElement | null = $state(null);
   let connection: Connection;
-  let deviceInactiveTimer: ReturnType<typeof setTimeout> | undefined;
 
   $effect(() => {
     document.title = plotsStore.title;
@@ -56,14 +55,6 @@
         },
         onDeviceActiveChanged(active) {
           connectionStore.setDeviceActive(active);
-          if (deviceInactiveTimer) clearTimeout(deviceInactiveTimer);
-          if (!active) {
-            deviceInactiveTimer = setTimeout(() => {
-              uiStore.showOverlay("Device inactive.");
-            }, 1000);
-          } else {
-            uiStore.hideOverlay();
-          }
         },
         onRenderersChanged(renderers) {
           connectionStore.setRenderers(renderers);
@@ -83,7 +74,6 @@
 
     return () => {
       connection.disconnect();
-      if (deviceInactiveTimer) clearTimeout(deviceInactiveTimer);
     };
   });
 
