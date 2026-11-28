@@ -152,6 +152,7 @@ export class Connection {
 
     this.wsManager = new WebSocketManager(
       this.host,
+      this.token,
       (state) => this.handleRemoteState(state),
       (connected) => {
         if (connected) {

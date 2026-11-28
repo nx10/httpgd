@@ -7,6 +7,7 @@ export type WsStatusHandler = (connected: boolean) => void;
 export class WebSocketManager {
   private ws: WebSocket | null = null;
   private host: string;
+  private token?: string;
   private onMessage: WsMessageHandler;
   private onStatus: WsStatusHandler;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -14,10 +15,12 @@ export class WebSocketManager {
 
   constructor(
     host: string,
+    token: string | undefined,
     onMessage: WsMessageHandler,
     onStatus: WsStatusHandler,
   ) {
     this.host = host;
+    this.token = token;
     this.onMessage = onMessage;
     this.onStatus = onStatus;
   }
@@ -27,7 +30,9 @@ export class WebSocketManager {
     this.clearReconnect();
 
     try {
-      this.ws = new WebSocket(wsUrl(this.host));
+      const url = new URL(wsUrl(this.host));
+      if (this.token) url.searchParams.set("token", this.token);
+      this.ws = new WebSocket(url.toString());
     } catch {
       this.onStatus(false);
       this.scheduleReconnect();

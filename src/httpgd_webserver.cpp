@@ -128,12 +128,11 @@ std::string HttpgdLogHandler::timestamp()
   return std::string(date, date + sz);
 }
 
-void WebServer::TokenGuard::before_handle(crow::request& req, crow::response& res,
-                                          context& ctx)
+bool WebServer::TokenGuard::valid(const crow::request& req) const
 {
   if (!m_use_token)
   {
-    return;
+    return true;
   }
   std::experimental::optional<std::string> user_token = std::experimental::nullopt;
   const auto f_header_token = req.headers.find("X-HTTPGD-TOKEN");
@@ -145,8 +144,13 @@ void WebServer::TokenGuard::before_handle(crow::request& req, crow::response& re
   {
     user_token = param_to<std::string>(req.url_params.get("token"));
   }
+  return user_token && (user_token.value() == m_token);
+}
 
-  if (!user_token || (user_token.value() != m_token))
+void WebServer::TokenGuard::before_handle(crow::request& req, crow::response& res,
+                                          context& ctx)
+{
+  if (!valid(req))
   {
     res.code = crow::UNAUTHORIZED;
     res.end();
@@ -448,7 +452,11 @@ void WebServer::run()
             return crow::response(crow::status::NOT_FOUND);
           });
 
+  // Server to client only: clients need no more than control frames.
   CROW_WEBSOCKET_ROUTE(m_app, "/")
+      .max_payload(1024)
+      .onaccept([&](const crow::request& req, void** /*userdata*/)
+                { return m_app.get_middleware<TokenGuard>().valid(req); })
       .onopen(
           [&](crow::websocket::connection& conn)
           {
@@ -465,21 +473,10 @@ void WebServer::run()
             m_update_subs.erase(&conn);
           })
       .onmessage(
-          [&](crow::websocket::connection& /*conn*/, const std::string& data,
-              bool is_binary)
+          [&](crow::websocket::connection& /*conn*/, const std::string& /*data*/,
+              bool /*is_binary*/)
           {
-            std::lock_guard<std::mutex> _(m_mtx_update_subs);
-            for (auto u : m_update_subs)
-            {
-              if (is_binary)
-              {
-                u->send_binary(data);
-              }
-              else
-              {
-                u->send_text(data);
-              }
-            }
+            // Ignored: messages from one client are never forwarded to others.
           });
 
   CROW_ROUTE(m_app,

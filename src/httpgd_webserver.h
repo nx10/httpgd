@@ -54,6 +54,7 @@ class WebServer
 
     bool m_use_token = false;
     std::string m_token;
+    bool valid(const crow::request& req) const;
   };
 
  public:
