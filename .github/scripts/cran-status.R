@@ -136,11 +136,15 @@ for (i in which(results$Status != "OK")) {
       stringsAsFactors = FALSE)
     cur <- sprintf("check:%s|*|%s", fl, s)
   }
-  # Details arriving or vanishing for an unchanged flavor status is not a change.
+  # Details lagging or arriving for an unchanged flavor status is not a change:
+  # a fallback keeps the previous keys, detailed keys replace a fallback.
   prev <- prev_check[key_flavor(prev_check) == fl]
-  if (length(prev) > 0 && (any(is_fallback(cur)) || any(is_fallback(prev))) &&
-    worst(key_status(prev)) == s) {
+  same_status <- length(prev) > 0 && worst(key_status(prev)) == s
+  if (same_status && any(is_fallback(cur))) {
     cur <- prev
+  } else if (same_status && all(is_fallback(prev))) {
+    # Compare against the detailed keys as if the previous run had them.
+    prev_keys <- c(setdiff(prev_keys, prev), cur)
   }
   bad <- rbind(bad, rows)
   check_keys <- c(check_keys, cur)
@@ -317,10 +321,19 @@ if (prev_state == "open" && !nzchar(prev_fp)) {
 action <- switch(prev_state,
   none = if (has_problems) "create" else "none",
   open = if (!has_problems) "close" else if (changed) "comment" else "update",
-  closed = if (has_problems && changed) "reopen" else "none"
+  closed = if (has_problems && changed) {
+    "reopen"
+  } else if (!has_problems && length(prev_keys) > 0) {
+    # Clearing the markers lets a recurrence of the same problems reopen it.
+    "update"
+  } else {
+    "none"
+  }
 )
 if (prev_state == "closed" && action == "none") {
   message("tracking issue was closed by hand and the problem set is unchanged")
+} else if (prev_state == "closed" && action == "update") {
+  message("tracking issue was closed by hand and all checks are OK, clearing its markers")
 }
 
 message(sprintf("package: %s, problems: %d, fingerprint: %s, previous (%s): %s",

@@ -57,9 +57,11 @@ jobs:
           out="$RUNNER_TEMP/cran-status"
           fields=number,title,body,state,closedAt,labels
 
-          # Tracking issues: title prefix plus our label or our body marker.
+          # Tracking issues: title prefix plus our label or our body marker. The
+          # plain open listing avoids depending on search index lag.
           tracking=$(
             {
+              gh issue list --state open --limit 100 --json "$fields"
               gh issue list --label "$LABEL" --state all --limit 50 --json "$fields"
               gh issue list --search "in:title \"$TITLE_PREFIX\"" --state all --limit 50 --json "$fields"
             } | jq -s --arg p "$TITLE_PREFIX" --arg l "$LABEL" '
