@@ -285,6 +285,16 @@ void WebServer::TokenGuard::after_handle(crow::request& req, crow::response& res
 WebServer::WebServer(const HttpgdServerConfig& t_conf)
     : m_conf(t_conf), m_app(), m_mtx_update_subs(), m_update_subs()
 {
+  // Crow's log handler is global: install one that outlives every server,
+  // once, before any server thread logs.
+  static HttpgdLogHandler log_handler;
+  static const bool log_handler_set = []()
+  {
+    crow::logger::setHandler(&log_handler);
+    return true;
+  }();
+  (void)log_handler_set;
+
   m_client.close = [](void* client_data)
   {
     static_cast<WebServer*>(client_data)->device_close();
@@ -365,8 +375,6 @@ void WebServer::device_start()
 
 void WebServer::setup()
 {
-  crow::logger::setHandler(&m_log_handler);
-
   auto& cors = m_app.get_middleware<crow::CORSHandler>();
   if (m_conf.cors)
   {

@@ -102,7 +102,6 @@ class WebServer
 
   HttpgdServerConfig m_conf;
   crow::App<crow::CORSHandler, TokenGuard> m_app;
-  HttpgdLogHandler m_log_handler;
   std::mutex m_mtx_update_subs;
   std::unordered_set<crow::websocket::connection*> m_update_subs;
   std::mutex m_mtx_title;

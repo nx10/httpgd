@@ -274,3 +274,18 @@ test_that("Closing the device with a request in flight does not hang", {
   dev.off()
   expect_equal(httr::status_code(res), 200)
 })
+
+test_that("Closing one of two devices keeps the other working", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  first <- dev.cur()
+  hgd(token = FALSE, silent = TRUE)
+  # The last server to start used to own the global log handler.
+  dev.off()
+  status <- vapply(seq_len(5), function(i) {
+    httr::status_code(fetch_get(hgd_url("state", which = first)))
+  }, numeric(1))
+  dev.off(first)
+  expect_equal(status, rep(200, 5))
+})

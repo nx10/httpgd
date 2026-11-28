@@ -19,6 +19,7 @@
 - `hgd()` waits for the server to start and errors with the reason when it cannot (for example when the port is in use, or for an invalid `host` or `port`), instead of crashing R or returning a device without a server. On Windows a port that is already in use is no longer silently shared.
 - Closing the device right after opening it no longer hangs.
 - Closing the device while a request that needs R (such as `/remove`, `/clear` or a re-render in `/plot`) is in progress no longer hangs R. New requests get 503 once the device is closing.
+- Closing one of several httpgd devices no longer leaves the others logging through a freed handler.
 
 # httpgd 2.1.4
 
