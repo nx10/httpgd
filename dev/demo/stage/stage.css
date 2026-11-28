@@ -187,6 +187,6 @@ html, body {
 #pointer.resizing { transform: none; }
 
 /* Loop seam: everything fades to the empty start frame. */
-#stage > * { transition: opacity 0.35s; }
+#term-lines, .download { transition: opacity 0.35s; }
 .fading #term-lines, .fading #viewer, .fading #url-text, .fading .download { opacity: 0 !important; }
 [hidden] { display: none !important; }

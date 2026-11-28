@@ -138,7 +138,11 @@ window.stage = {
     $('download').hidden = true;
     lines.textContent = '';
     window.stage.prompt();
+    // The empty prompt is the first frame: it shows at once, no fade-in.
+    lines.style.transition = 'none';
     document.body.classList.remove('fading');
+    void lines.offsetWidth;
+    lines.style.transition = '';
   },
 };
 

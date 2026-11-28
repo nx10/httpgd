@@ -32,8 +32,10 @@ export class RSession {
     this.listeners = new Set();
     this.waiting = new Map();
     this.n = 0;
-    // Interactive R reading a pipe echoes each input line on Unix (not on
-    // Windows); those echoes are dropped.
+    // With --interactive --no-readline and a pipe, R on Unix prints each
+    // line it reads right after the prompt ("> line" before setup.R, then
+    // the line alone); Rterm --ess does not. Lines equal to the next one
+    // sent are those echoes and are dropped.
     this.echoes = process.platform !== 'win32';
     this.sent = [];
     const interactive = process.platform === 'win32' ? ['--ess'] : ['--interactive', '--no-readline'];
@@ -67,6 +69,8 @@ export class RSession {
       for (const line of lines) this.onLine(line);
     });
     this.proc.stderr.on('data', (d) => this.log.write(d));
+    // Writes after R died fail here (EPIPE) instead of crashing Node.
+    this.proc.stdin.on('error', (e) => stop(new Error(`writing to R: ${e.message}`)));
   }
 
   onLine(line) {
@@ -121,6 +125,7 @@ export class RSession {
 
   // Runs code as one top-level command; resolves once R is done with it.
   run(code, ms) {
+    if (this.dead) return Promise.reject(this.dead);
     const key = `done${++this.n}`;
     const done = this.expect(key, ms);
     this.send(code);
@@ -129,7 +134,8 @@ export class RSession {
   }
 
   async quit() {
-    if (this.proc.exitCode === null && this.proc.pid) {
+    const running = this.proc.pid && this.proc.exitCode === null && this.proc.signalCode === null;
+    if (running && this.proc.stdin.writable) {
       this.send('q("no")');
       this.proc.stdin.end();
     }

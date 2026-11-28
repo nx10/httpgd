@@ -74,9 +74,11 @@ export const storyboard = [
         dialog.getByAltText('Export preview').evaluate((img) => img.complete && img.naturalWidth > 0),
       );
       await d.sleep(400);
-      const download = d.page.waitForEvent('download', { timeout: 10000 });
-      await d.click(dialog.getByRole('button', { name: 'Download', exact: true }));
-      const file = (await download).suggestedFilename();
+      const [download] = await Promise.all([
+        d.page.waitForEvent('download', { timeout: 10000 }),
+        d.click(dialog.getByRole('button', { name: 'Download', exact: true })),
+      ]);
+      const file = download.suggestedFilename();
       if (!/^plot_.+\.svg$/.test(file)) d.fail(`unexpected download ${file}`);
       await d.stage('download', file);
       await d.sleep(800);

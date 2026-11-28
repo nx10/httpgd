@@ -34,7 +34,7 @@ The GIF is not committed. Drag `out/demo.gif` into a GitHub comment box, copy th
 node encode.mjs --out out --fps 20 --dither none --stats full
 ```
 
-`--dither` is `none`, `bayer:<1-5>`, `sierra2_4a` or `floyd_steinberg`; `--width` scales the GIF (0 keeps the recorded size).
+`--dither` is `none`, `bayer:<1-5>`, `sierra2_4a` or `floyd_steinberg`; `--gif-width` scales the GIF (0 keeps the recorded size).
 
 ## How it works
 

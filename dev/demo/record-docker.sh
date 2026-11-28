@@ -9,6 +9,10 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
+if [ -n "${UNIGD:-}" ] && [ ! -d "$UNIGD" ]; then
+  echo "UNIGD=$UNIGD is not a directory" >&2
+  exit 2
+fi
 unigd=${UNIGD:-$repo/../unigd}
 
 docker build -t httpgd-demo "$here"

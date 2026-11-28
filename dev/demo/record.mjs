@@ -5,6 +5,9 @@
 //   node record.mjs [--out DIR] [--r PATH] [--width 960] [--height 540]
 //     [--dpr 1.125] [--headed] [--no-encode] [encode.mjs options]
 //
+// --width and --height are the stage in CSS pixels; the GIF is that times
+// --dpr. --gif-width scales the GIF afterwards.
+//
 // R must find httpgd and its unigd (set R_LIBS). --r is the R executable
 // (default: R, or Rterm.exe under R_HOME on Windows). Each step waits for
 // a condition and checks its outcome, so a changed viewer fails the run
@@ -17,30 +20,15 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { RSession, rCommand } from './r.mjs';
 import { encode, encodeDefaults } from './encode.mjs';
+import { parseArgs } from './args.mjs';
 import { storyboard } from './storyboard.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const defaults = { out: path.join(HERE, 'out'), r: '', width: 960, height: 540, dpr: 1.125, headed: false, encode: true, port: '57203' };
-const opt = { ...defaults };
+const all = parseArgs(process.argv.slice(2), { ...defaults, ...encodeDefaults });
+const opt = {};
 const enc = {};
-const argv = process.argv.slice(2);
-for (let i = 0; i < argv.length; i++) {
-  const a = argv[i];
-  if (a === '--headed') opt.headed = true;
-  else if (a === '--no-encode') opt.encode = false;
-  else {
-    const m = /^--([^=]+)(?:=(.*))?$/.exec(a);
-    const k = m?.[1];
-    if (!m || !(k in defaults || k in encodeDefaults)) {
-      console.error(`unknown argument ${a}`);
-      process.exit(2);
-    }
-    const v = m[2] ?? argv[++i];
-    const num = (d) => (typeof d === 'number' ? Number(v) : v);
-    if (k in defaults) opt[k] = num(defaults[k]);
-    else enc[k] = num(encodeDefaults[k]);
-  }
-}
+for (const [k, v] of Object.entries(all)) (k in defaults ? opt : enc)[k] = v;
 
 const OUT = path.resolve(opt.out);
 const FRAMES = path.join(OUT, 'frames');
@@ -66,11 +54,12 @@ async function screencast(page) {
   const cdp = await page.context().newCDPSession(page);
   const frames = [];
   const writes = [];
+  let writeError = null;
   cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
     cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
     const file = `f${String(frames.length).padStart(5, '0')}.png`;
     frames.push({ file: `frames/${file}`, t: metadata.timestamp });
-    writes.push(fs.promises.writeFile(path.join(FRAMES, file), Buffer.from(data, 'base64')));
+    writes.push(fs.promises.writeFile(path.join(FRAMES, file), Buffer.from(data, 'base64')).catch((e) => (writeError ??= e)));
   });
   const size = { maxWidth: Math.round(opt.width * opt.dpr), maxHeight: Math.round(opt.height * opt.dpr) };
   await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1, ...size });
@@ -80,6 +69,7 @@ async function screencast(page) {
       await sleep(300);
       await cdp.send('Page.stopScreencast');
       await Promise.all(writes);
+      if (writeError) throw writeError;
       return frames;
     },
   };
@@ -149,15 +139,15 @@ function director(page, r) {
 
     // The viewer URL, from R but not shown in the terminal.
     async hgdUrl() {
-      const url = r.expect('url');
-      await r.run('cat("@@url", httpgd::hgd_url(), "\\n")');
+      const [url] = await Promise.all([r.expect('url'), r.run('cat("@@url", httpgd::hgd_url(), "\\n")')]);
       return url;
     },
 
     async openViewer(url) {
       const shown = show(url.replace(/^https?:\/\//, ''));
       await stage('open', url, shown);
-      viewer = page.frames().find((f) => f.url().startsWith(url.split('/live')[0]));
+      const origin = new URL(url).origin;
+      viewer = page.frames().find((f) => f !== page.mainFrame() && /^https?:/.test(f.url()) && new URL(f.url()).origin === origin);
       if (!viewer) fail(`viewer frame not found: ${page.frames().map((f) => f.url())}`);
       await viewer.getByText('Waiting for plots').waitFor({ timeout: 10000 });
     },
@@ -345,9 +335,9 @@ try {
   await page?.screenshot({ path: path.join(OUT, 'failure.png') }).catch(() => {});
   process.exitCode = 1;
 } finally {
-  await browser?.close();
+  await browser?.close().catch((e) => log('closing Chromium:', e.message));
   stageServer?.close();
-  await r.quit();
+  await r.quit().catch((e) => log('stopping R:', e.message));
 }
 
 if (ok && opt.encode) encode(OUT, enc);

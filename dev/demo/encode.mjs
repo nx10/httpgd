@@ -1,12 +1,12 @@
 // Turns the screencast frames of a recording into the README GIF.
 //
-//   node encode.mjs [--out DIR] [--fps 20] [--width 0] [--dither none]
+//   node encode.mjs [--out DIR] [--fps 20] [--gif-width 0] [--dither none]
 //     [--colors 256] [--stats full] [--name demo]
 //
 // Chrome sends a frame only when the page changes, each with a timestamp.
 // The frames become a variable-rate stream (concat list with durations),
 // ffmpeg resamples it to a constant rate and builds one palette for the whole
-// GIF. --width 0 keeps the recorded size. --dither is none, sierra2_4a,
+// GIF. --gif-width 0 keeps the recorded size. --dither is none, sierra2_4a,
 // floyd_steinberg or bayer:<scale>.
 //
 // The defaults suit flat UI colours and plots, which fit in one palette:
@@ -17,8 +17,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from './args.mjs';
 
-export const encodeDefaults = { fps: 20, width: 0, dither: 'none', colors: 256, stats: 'full', name: 'demo' };
+export const encodeDefaults = { fps: 20, 'gif-width': 0, dither: 'none', colors: 256, stats: 'full', name: 'demo' };
 
 export function encode(out, options = {}) {
   const o = { ...encodeDefaults, ...options };
@@ -38,7 +39,7 @@ export function encode(out, options = {}) {
 
   const [dither, scale] = o.dither.split(':');
   const use = dither === 'bayer' ? `dither=bayer:bayer_scale=${scale ?? 4}` : `dither=${dither}`;
-  const resize = o.width ? `,scale=${o.width}:-2:flags=lanczos` : '';
+  const resize = o['gif-width'] ? `,scale=${o['gif-width']}:-2:flags=lanczos` : '';
   const vf =
     `format=rgb24,fps=${o.fps}${resize},split[a][b];` +
     `[a]palettegen=max_colors=${o.colors}:stats_mode=${o.stats}[p];` +
@@ -61,17 +62,7 @@ export function encode(out, options = {}) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const opt = { out: path.join(path.dirname(fileURLToPath(import.meta.url)), 'out') };
-  const argv = process.argv.slice(2);
-  for (let i = 0; i < argv.length; i++) {
-    const m = /^--([^=]+)(?:=(.*))?$/.exec(argv[i]);
-    if (!m || !(m[1] in encodeDefaults || m[1] === 'out')) {
-      console.error(`unknown argument ${argv[i]}`);
-      process.exit(2);
-    }
-    const v = m[2] ?? argv[++i];
-    opt[m[1]] = typeof encodeDefaults[m[1]] === 'number' ? Number(v) : v;
-  }
-  const { out, ...rest } = opt;
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const { out, ...rest } = parseArgs(process.argv.slice(2), { out: path.join(here, 'out'), ...encodeDefaults });
   encode(path.resolve(out), rest);
 }
