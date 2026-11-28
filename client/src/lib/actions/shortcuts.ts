@@ -16,9 +16,11 @@ export function matchShortcut(
 ): Shortcut | undefined {
   // Leave Ctrl/Cmd combinations (copy, save, browser zoom...) to the browser.
   if (e.ctrlKey || e.metaKey) return undefined;
+  // Caps Lock or Shift turn "d" into "D".
+  const key = PLAIN_LETTER.test(e.key) ? e.key.toLowerCase() : e.key;
   return shortcuts.find(
     (s) =>
-      (e.key === s.key ||
+      (key === s.key ||
         (s.code !== undefined &&
           !PLAIN_LETTER.test(e.key) &&
           e.code === s.code)) &&
