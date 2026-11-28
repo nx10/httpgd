@@ -212,7 +212,7 @@ build_http_query <- function(x) {
 #' hgd()
 #' my_url <- hgd_url()
 #' hgd_url(0)
-#' hgd_url(plot_id(), width = 800, height = 600)
+#' hgd_url(unigd::ugd_id(), width = 800, height = 600)
 #'
 #' dev.off()
 #' }
