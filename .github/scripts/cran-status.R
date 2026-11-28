@@ -105,7 +105,8 @@ keys <- sort(unique(keys))
 md5 <- function(x) {
   f <- tempfile()
   on.exit(unlink(f))
-  writeLines(x, f, useBytes = TRUE)
+  writeBin(charToRaw(paste(x, collapse = "
+")), f)
   unname(substr(tools::md5sum(f), 1, 12))
 }
 fingerprint <- if (length(keys) > 0) md5(keys) else "ok"
