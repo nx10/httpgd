@@ -60,8 +60,17 @@ for (const [k, f] of [['state-p99', slowdown[0]], ['state-max', slowdown[0]], ['
   if (!argv.some((a) => a.startsWith('--' + k))) opt[k] *= f;
 }
 const OUT = path.resolve(opt.out || fs.mkdtempSync(path.join(os.tmpdir(), 'httpgd-stress-')));
+// Output of an earlier run is replaced; any other non-empty directory is
+// refused, so a mistyped --out never wipes files.
+const MARKER = '.httpgd-stress-output';
 fs.mkdirSync(OUT, { recursive: true });
-for (const f of fs.readdirSync(OUT)) fs.rmSync(path.join(OUT, f), { recursive: true, force: true });
+const existing = fs.readdirSync(OUT);
+if (existing.length && !existing.includes(MARKER)) {
+  console.error(`--out ${OUT} is not empty and holds no earlier stress test output; refusing to clear it`);
+  process.exit(2);
+}
+for (const f of existing) fs.rmSync(path.join(OUT, f), { recursive: true, force: true });
+fs.writeFileSync(path.join(OUT, MARKER), '');
 
 const log = (...a) => console.log(`[${((Date.now() - T0) / 1000).toFixed(1).padStart(6)}s]`, ...a);
 const T0 = Date.now();
@@ -74,9 +83,14 @@ const fail = (type, detail, extra = {}) => {
 function rCommand() {
   if (opt.r) {
     // R.exe on Windows is a launcher; Rterm.exe is the process to talk to.
+    // R.home("bin") is bin/x64 already; R_HOME/bin has a launcher too.
     if (process.platform === 'win32' && /[\\/]R(\.exe)?$/i.test(opt.r)) {
-      const term = path.join(path.dirname(opt.r), 'x64', 'Rterm.exe');
-      if (fs.existsSync(term)) return term;
+      const dir = path.dirname(opt.r);
+      for (const term of [path.join(dir, 'Rterm.exe'), path.join(dir, 'x64', 'Rterm.exe')]) {
+        if (fs.existsSync(term)) return term;
+      }
+      console.error(`no Rterm.exe next to ${opt.r}: killing R would only stop the launcher`);
+      process.exit(2);
     }
     return opt.r;
   }
@@ -96,8 +110,12 @@ function sanitizerEnv() {
   env.ASAN_OPTIONS = `detect_leaks=0:alloc_dealloc_mismatch=0:detect_odr_violation=0:log_path=${logp('asan.log')}:print_suppressions=0`;
   env.UBSAN_OPTIONS = `print_stacktrace=1:log_path=${logp('ubsan.log')}`;
   env.TSAN_OPTIONS = `log_path=${logp('tsan.log')}:second_deadlock_stack=1:report_signal_unsafe=0:history_size=4:exitcode=0`;
-  const supp = path.join(HERE, `${opt.sanitizer}.supp`);
-  if (fs.existsSync(supp)) env.TSAN_OPTIONS += `:suppressions=${supp}`;
+  // <name>.supp next to this script; the asan build includes ubsan.
+  const supps = { asan: ['asan', 'ubsan'], tsan: ['tsan'], ubsan: ['ubsan'] }[opt.sanitizer];
+  for (const name of supps) {
+    const supp = path.join(HERE, `${name}.supp`);
+    if (fs.existsSync(supp)) env[`${name.toUpperCase()}_OPTIONS`] += `:suppressions=${supp}`;
+  }
   return env;
 }
 
@@ -381,7 +399,7 @@ function analyze() {
   for (const c of clients) {
     for (const f of readJsonl(path.join(OUT, `client-${c.id}.failures.jsonl`))) {
       // Connection errors once R is gone follow from that failure.
-      if (rExit && !done && f.time > rExit.time - 1000 && ['refused', 'reset', 'closed', 'truncated', 'short', 'ws'].includes(f.type)) {
+      if (rExit && !done && f.time > rExit.time - 1000 && ['refused', 'reset', 'closed', 'truncated', 'short', 'ws', 'sequential', 'sequential_cut'].includes(f.type)) {
         summary.afterRExit = (summary.afterRExit ?? 0) + 1;
         continue;
       }

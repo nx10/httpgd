@@ -274,6 +274,10 @@
         self$counts <- bump(counts, "reconcile_lost_device")
         if (d$num %in% dl) try(dev.off(d$num), silent = TRUE)
         self$devs[[d$key]] <- NULL
+      } else if (d$state != "open") {
+        # interrupted between marking it closing and dev.off()
+        self$counts <- bump(counts, "reconcile_reopened")
+        d$state <- "open"
       }
     }
     ours <- vapply(devs, function(d) d$num, 0)
@@ -426,13 +430,19 @@
       }
       n
     }
+    # Without every ack, removes and clears may still be in flight: no exact
+    # phase (clients stopping no longer ack).
     repeat {
       n <- acked()
-      if (n >= opts$clients || file.exists(file.path(out, "stop"))) break
-      if (now() - t0 > 90) {
-        fail("quiesce", n, "/", opts$clients, " clients acked epoch ", epoch,
-             " after 90 s")
-        break
+      if (n >= opts$clients) break
+      stopping <- file.exists(file.path(out, "stop"))
+      if (stopping || now() - t0 > 90) {
+        if (!stopping) {
+          fail("quiesce", n, "/", opts$clients, " clients acked epoch ",
+               epoch, " after 90 s")
+        }
+        release()
+        return(FALSE)
       }
       Sys.sleep(0.05)
     }
@@ -445,6 +455,7 @@
       d$expected <- plot_ids(d$num)$ids
       check_http(d)
     }
+    TRUE
   }
 
   release <- function() {
@@ -764,8 +775,11 @@
       c("svg", "png", "json", "pdf", "strings", "meta", "tikz"),
       unigd::ugd_renderers()$id
     )
-    # Non-interactive R stops at an error or interrupt at top level.
+    # Non-interactive R stops at an error or interrupt at top level. Steps
+    # catch interrupts themselves; one outside a step (for example while R
+    # reads the next command) is ignored.
     options(error = function() NULL, warn = 1)
+    globalCallingHandlers(interrupt = function(c) invokeRestart("resume"))
     self$phase_left <- sample(30:80, 1)
     open_device()
     cat(sprintf(
@@ -824,13 +838,19 @@
     t0 <- now()
     name <- "phase"
     interrupted <- FALSE
+    # run.mjs waits for this line: print it however the step ends.
+    printed <- FALSE
+    on.exit(if (!printed) {
+      cat(sprintf("@@STEP %d %s %.3f %s\n", step_no, name, now() - t0, phase))
+      flush(stdout())
+    })
     tryCatch(
       {
         if (phase_left <= 0L) {
           if (phase == "mutate") {
             self$last_action <- "quiesce"
-            quiesce()
-            self$phase_left <- sample(10:30, 1)
+            exact <- quiesce()
+            self$phase_left <- if (exact) sample(10:30, 1) else sample(30:80, 1)
           } else {
             release()
             self$phase_left <- sample(30:80, 1)
@@ -875,6 +895,7 @@
       )
     }
     cat(sprintf("@@STEP %d %s %.3f %s\n", step_no, name, dt, phase))
+    printed <- TRUE
     flush(stdout())
     invisible()
   }

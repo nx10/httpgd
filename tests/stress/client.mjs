@@ -77,15 +77,15 @@ function failure(type, detail, ctx = {}) {
 // Server info ----------------------------------------------------------------
 
 let server = { gen: -1, epoch: 0, mutate: true, devices: [] };
-let serverMtime = 0;
+let serverText = '';
 
+// Read every time (mtime granularity can hide a rewrite); gen orders them.
 function readServer() {
-  const file = path.join(OUT, 'server.json');
   try {
-    const st = fs.statSync(file);
-    if (st.mtimeMs === serverMtime) return;
-    const s = JSON.parse(fs.readFileSync(file, 'utf8'));
-    serverMtime = st.mtimeMs;
+    const text = fs.readFileSync(path.join(OUT, 'server.json'), 'utf8');
+    if (text === serverText) return;
+    const s = JSON.parse(text);
+    serverText = text;
     if (s.gen >= server.gen) server = s;
   } catch {
     // being replaced; next time
@@ -748,15 +748,18 @@ async function sequential(dev) {
     let floor = -1;
     let t0 = 0;
     let finished = false;
-    const end = (problem) => {
+    let sockErr = null;
+    const end = (problem, type = 'sequential') => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
       sock.destroy();
-      if (problem && deviceOpen(dev.key)) failure('sequential', problem, context(dev, req, { request: i }));
+      // a missing answer counts whether or not the device is still open
+      if (problem && (type === 'timeout' || deviceOpen(dev.key))) failure(type, problem, context(dev, req, { request: i }));
+      else if (problem) count('tolerated_sequential');
       resolve();
     };
-    const timer = setTimeout(() => end(`no response within ${BOUND_MS / 1000} s`), BOUND_MS);
+    const timer = setTimeout(() => end(`sequential: no response within ${BOUND_MS / 1000} s`, 'timeout'), BOUND_MS);
     const next = () => {
       if (i >= n) return end(null);
       req = makeRequest(dev, pickw([['state', 3], ['plots', 2], ['plot', 2], ['info', 1]]));
@@ -778,8 +781,17 @@ async function sequential(dev) {
         next();
       }
     });
-    sock.on('error', () => {});
-    sock.on('close', () => end(i < n && parser.partial() ? 'truncated' : null));
+    sock.on('error', (e) => {
+      sockErr = e.code ?? e.message;
+    });
+    // Closed with a request unanswered: only after "Connection: close"
+    // (handled above) is that expected, as in pipeline().
+    sock.on('close', () => {
+      if (i >= n) return end(null);
+      if (req === null) return end(`connection failed (${sockErr ?? 'closed'})`, sockErr === 'ECONNREFUSED' ? 'refused' : 'closed');
+      if (parser.partial()) return end(`response ${i + 1}/${n} truncated`, 'truncated');
+      end(`closed without answering request ${i + 1}/${n} and without Connection: close (${sockErr ?? 'no error'})`, 'sequential_cut');
+    });
   });
   count('req_sequential');
 }
