@@ -18,7 +18,8 @@ hgd(
   system_fonts = getOption("httpgd.system_fonts", list()),
   user_fonts = getOption("httpgd.user_fonts", list()),
   reset_par = getOption("httpgd.reset_par", FALSE),
-  title = getOption("httpgd.title", "httpgd")
+  title = getOption("httpgd.title", "httpgd"),
+  web_fonts = getOption("httpgd.web_fonts", list())
 )
 }
 \arguments{
@@ -73,6 +74,13 @@ on device start and reset every time the plots are cleared (see
 \item{title}{Document title shown in the browser tab of connected web
 clients. Useful to tell multiple R processes apart. Can be changed later
 with \code{\link[=hgd_title]{hgd_title()}}.}
+
+\item{web_fonts}{Web fonts to use in the SVG output (\code{svg} and \code{svgz}, not
+the portable \code{svgp} and \code{svgzp}), so that clients do not need the fonts
+installed (see \code{\link[unigd:ugd]{unigd::ugd()}}). The web client shows plots as images,
+which only use fonts embedded in the SVG, not fonts from URLs. Embedded
+fonts are sent with every plot response, resize and thumbnail. See the
+"Fonts" section of \code{vignette("b04_remote-access")}.}
 }
 \value{
 No return value, called to initialize graphics device.

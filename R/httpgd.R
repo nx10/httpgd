@@ -47,6 +47,12 @@
 #' @param title Document title shown in the browser tab of connected web
 #'   clients. Useful to tell multiple R processes apart. Can be changed later
 #'   with [hgd_title()].
+#' @param web_fonts Web fonts to use in the SVG output (`svg` and `svgz`, not
+#'   the portable `svgp` and `svgzp`), so that clients do not need the fonts
+#'   installed (see [unigd::ugd()]). The web client shows plots as images,
+#'   which only use fonts embedded in the SVG, not fonts from URLs. Embedded
+#'   fonts are sent with every plot response, resize and thumbnail. See the
+#'   "Fonts" section of `vignette("b04_remote-access")`.
 #'
 #' @return No return value, called to initialize graphics device.
 #'
@@ -79,7 +85,8 @@ hgd <-
            system_fonts = getOption("httpgd.system_fonts", list()),
            user_fonts = getOption("httpgd.user_fonts", list()),
            reset_par = getOption("httpgd.reset_par", FALSE),
-           title = getOption("httpgd.title", "httpgd")) {
+           title = getOption("httpgd.title", "httpgd"),
+           web_fonts = getOption("httpgd.web_fonts", list())) {
     stop_if_invalid_title(title)
     udev <- ugd(
       width / zoom,
@@ -88,7 +95,8 @@ hgd <-
       pointsize,
       system_fonts,
       user_fonts,
-      reset_par
+      reset_par,
+      web_fonts = web_fonts
     )
     # Close the device if attaching fails or errors.
     attached <- FALSE
