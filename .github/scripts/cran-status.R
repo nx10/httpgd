@@ -1,20 +1,23 @@
 # Compute the desired state of the CRAN check tracking issue.
 #
-# Usage: Rscript cran-status.R <out_dir> [previous_body_file]
+# Usage: Rscript cran-status.R <out_dir> [<previous_body_file> <open|closed>]
 #
-# previous_body_file is the body of the currently open tracking issue, if any.
-# Writes to <out_dir>:
-#   action      skip | none | create | update | comment | close
+# The previous body is that of the open tracking issue, or of the most recent
+# tracking issue closed by hand (closed). Writes to <out_dir>:
+#   action      skip | none | create | update | comment | reopen | close
 #   title       issue title
-#   body.md     issue body (when action is create, update, comment or close)
-#   comment.md  comment to post (when action is comment or close)
+#   body.md     issue body
+#   comment.md  comment to post (comment, reopen and close)
 #
-# skip means CRAN data could not be fetched; nothing should be touched.
+# skip means CRAN data was unavailable or incomplete; nothing is touched.
 
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) < 1) stop("usage: cran-status.R <out_dir> [previous_body_file]")
+if (!length(args) %in% c(1, 3)) {
+  stop("usage: cran-status.R <out_dir> [<previous_body_file> <open|closed>]")
+}
 out_dir <- args[[1]]
-prev_file <- if (length(args) >= 2 && nzchar(args[[2]])) args[[2]] else NA
+prev_file <- if (length(args) == 3) args[[2]] else NA
+prev_state <- if (length(args) == 3) match.arg(args[[3]], c("open", "closed")) else "none"
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 
 pkg <- unname(read.dcf("DESCRIPTION", fields = "Package")[1, 1])
@@ -52,10 +55,20 @@ details <- fetch("check details", tools::CRAN_check_details, 1000)
 issues <- fetch("check issues", tools::CRAN_check_issues, 1)
 db <- fetch("package db", tools::CRAN_package_db, 1000)
 
+all_flavors <- unique(results$Flavor)
 results <- results[results$Package == pkg, , drop = FALSE]
 details <- details[details$Package == pkg, , drop = FALSE]
 issues <- issues[issues$Package == pkg, , drop = FALSE]
 db <- db[db$Package == pkg, , drop = FALSE]
+
+archived <- nrow(db) == 0
+if (nrow(results) == 0 && !archived) {
+  message(sprintf("no check results for %s on CRAN, skipping this run", pkg))
+  finish("skip")
+}
+
+deadline <- if (!archived && "Deadline" %in% names(db)) db$Deadline[[1]] else NA
+if (!is.na(deadline) && !nzchar(deadline)) deadline <- NA
 
 check_url <- sprintf("https://cran.r-project.org/web/checks/check_results_%s.html", pkg)
 log_url <- function(flavor) {
@@ -71,33 +84,78 @@ check_date <- function(flavor) {
   if (is.na(t)) "n/a" else format(t, "%Y-%m-%d")
 }
 
-archived <- nrow(db) == 0
-deadline <- if (!archived && "Deadline" %in% names(db)) db$Deadline[[1]] else NA
-if (!is.na(deadline) && !nzchar(deadline)) deadline <- NA
+# Previous state ------------------------------------------------------------
+
+prev_body <- if (!is.na(prev_file)) paste(readLines(prev_file, warn = FALSE), collapse = "\n") else ""
+marker <- function(name, text) {
+  m <- regmatches(text, regexec(sprintf("<!-- %s: (.*?) -->", name), text, perl = TRUE))[[1]]
+  if (length(m) == 2) m[[2]] else ""
+}
+prev_fp <- marker("cran-status-fingerprint", prev_body)
+prev_keys <- strsplit(marker("cran-status-problems", prev_body), " ;; ", fixed = TRUE)[[1]]
+prev_keys <- gsub("- -", "--", prev_keys[nzchar(prev_keys)], fixed = TRUE)
+# A manually closed issue without markers is not ours to reason about.
+if (prev_state == "closed" && !nzchar(prev_fp)) prev_state <- "none"
 
 # Problems ------------------------------------------------------------------
 
-bad <- details[details$Status != "OK", , drop = FALSE]
-bad <- data.frame(
-  Flavor = bad$Flavor, Version = bad$Version, Check = bad$Check,
-  Status = as.character(bad$Status), Output = bad$Output, stringsAsFactors = FALSE
-)
-
-# Flavors flagged in the summary without matching detail rows.
-res_bad <- results[results$Status != "OK", , drop = FALSE]
-missing <- setdiff(res_bad$Flavor, bad$Flavor)
-if (length(missing) > 0) {
-  m <- res_bad[match(missing, res_bad$Flavor), ]
-  bad <- rbind(bad, data.frame(
-    Flavor = m$Flavor, Version = m$Version, Check = "(see log)",
-    Status = as.character(m$Status), Output = "", stringsAsFactors = FALSE
-  ))
+levels_status <- c("OK", "NOTE", "WARNING", "ERROR", "FAILURE")
+norm_status <- function(s) {
+  s <- toupper(trimws(as.character(s)))
+  alias <- c(WARN = "WARNING", FAIL = "FAILURE", ERR = "ERROR")
+  ifelse(s %in% names(alias), alias[s], s)
 }
+severity <- function(s) match(s, levels_status, nomatch = length(levels_status) + 1)
+worst <- function(s) s[which.max(severity(s))]
+
+results$Status <- norm_status(results$Status)
+details$Status <- norm_status(details$Status)
+
+# Check keys look like "check:<flavor>|<check>|<status>"; "*" as check marks a
+# flavor whose details are missing or lag behind the summary.
+key_flavor <- function(k) sub("^check:([^|]*)\\|.*$", "\\1", k)
+key_status <- function(k) sub("^.*\\|", "", k)
+is_fallback <- function(k) grepl("|*|", k, fixed = TRUE)
+prev_check <- prev_keys[startsWith(prev_keys, "check:")]
+
+# The summary is authoritative per flavor; details only explain it.
+bad <- data.frame(Flavor = character(), Version = character(), Check = character(),
+  Status = character(), Output = character(), stringsAsFactors = FALSE)
+check_keys <- character()
+for (i in which(results$Status != "OK")) {
+  fl <- results$Flavor[[i]]
+  s <- results$Status[[i]]
+  d <- details[details$Flavor == fl & details$Status != "OK", , drop = FALSE]
+  if (nrow(d) > 0 && worst(d$Status) == s) {
+    rows <- data.frame(Flavor = fl, Version = d$Version, Check = d$Check,
+      Status = d$Status, Output = d$Output, stringsAsFactors = FALSE)
+    cur <- sprintf("check:%s|%s|%s", fl, d$Check, d$Status)
+  } else {
+    rows <- data.frame(Flavor = fl, Version = results$Version[[i]],
+      Check = "(details not available yet, see log)", Status = s, Output = "",
+      stringsAsFactors = FALSE)
+    cur <- sprintf("check:%s|*|%s", fl, s)
+  }
+  # Details arriving or vanishing for an unchanged flavor status is not a change.
+  prev <- prev_check[key_flavor(prev_check) == fl]
+  if (length(prev) > 0 && (any(is_fallback(cur)) || any(is_fallback(prev))) &&
+    worst(key_status(prev)) == s) {
+    cur <- prev
+  }
+  bad <- rbind(bad, rows)
+  check_keys <- c(check_keys, cur)
+}
+
+# A flavor missing for this package only is unknown, not resolved: keep its
+# keys. A flavor CRAN dropped altogether counts as resolved.
+carried <- prev_check[!key_flavor(prev_check) %in% results$Flavor &
+  key_flavor(prev_check) %in% all_flavors]
 
 keys <- c(
   if (archived) "archived",
   if (!is.na(deadline)) paste0("deadline:", deadline),
-  if (nrow(bad) > 0) sprintf("check:%s|%s|%s", bad$Flavor, bad$Check, bad$Status),
+  check_keys,
+  carried,
   if (nrow(issues) > 0) paste0("issue:", issues$kind)
 )
 keys <- sort(unique(keys))
@@ -105,21 +163,10 @@ keys <- sort(unique(keys))
 md5 <- function(x) {
   f <- tempfile()
   on.exit(unlink(f))
-  writeBin(charToRaw(paste(x, collapse = "
-")), f)
+  writeBin(charToRaw(paste(x, collapse = "\n")), f)
   unname(substr(tools::md5sum(f), 1, 12))
 }
 fingerprint <- if (length(keys) > 0) md5(keys) else "ok"
-
-# Previous state, from hidden markers in the open issue.
-prev_open <- !is.na(prev_file) && file.exists(prev_file)
-prev_body <- if (prev_open) paste(readLines(prev_file, warn = FALSE), collapse = "\n") else ""
-marker <- function(name, text) {
-  m <- regmatches(text, regexec(sprintf("<!-- %s: (.*?) -->", name), text, perl = TRUE))[[1]]
-  if (length(m) == 2) m[[2]] else ""
-}
-prev_fp <- marker("cran-status-fingerprint", prev_body)
-prev_keys <- strsplit(marker("cran-status-problems", prev_body), " ;; ", fixed = TRUE)[[1]]
 
 # Body ----------------------------------------------------------------------
 
@@ -143,112 +190,149 @@ excerpt <- function(text, max_lines = 20, max_chars = 2000) {
   out
 }
 
-body <- c(
+describe <- function(k) {
+  k <- sub("^check:", "", k)
+  k <- sub("|*|", "|", k, fixed = TRUE)
+  k <- sub("^issue:", "additional issue: ", k)
+  k <- sub("^deadline:", "deadline ", k)
+  gsub("|", ", ", k, fixed = TRUE)
+}
+
+head_lines <- c(
   sprintf("<!-- cran-status-fingerprint: %s -->", fingerprint),
   sprintf("<!-- cran-status-problems: %s -->", gsub("--", "- -", paste(keys, collapse = " ;; "), fixed = TRUE)),
   ""
 )
 
 if (archived) {
-  body <- c(body, "> [!CAUTION]",
+  head_lines <- c(head_lines, "> [!CAUTION]",
     sprintf("> **%s is not in the CRAN package database** (archived or removed). See <https://cran.r-project.org/package=%s>.", pkg, pkg),
     "")
 }
 if (!is.na(deadline)) {
   days <- as.integer(as.Date(deadline) - Sys.Date())
-  body <- c(body, "> [!CAUTION]",
-    sprintf("> **CRAN deadline: %s** (%d days left). Problems must be fixed by then or %s will be archived.", deadline, days, pkg),
-    "")
+  when <- if (days > 0) {
+    sprintf("%d day%s left", days, if (days == 1) "" else "s")
+  } else if (days == 0) {
+    "today"
+  } else {
+    sprintf("passed %d day%s ago", -days, if (days == -1) "" else "s")
+  }
+  consequence <- if (days >= 0) {
+    sprintf("Problems must be fixed by then or %s will be archived.", pkg)
+  } else {
+    sprintf("%s may be archived at any time.", pkg)
+  }
+  head_lines <- c(head_lines, "> [!CAUTION]",
+    sprintf("> **CRAN deadline: %s** (%s). %s", deadline, when, consequence), "")
 }
 
 if (archived) {
-  body <- c(body, sprintf("Package: **%s**", pkg))
+  head_lines <- c(head_lines, sprintf("Package: **%s**", pkg))
 } else {
-  body <- c(body, sprintf("Package: **%s** %s, published %s", pkg, db$Version[[1]], sub(" .*", "", db$Published[[1]])))
+  head_lines <- c(head_lines, sprintf("Package: **%s** %s, published %s", pkg, db$Version[[1]], sub(" .*", "", db$Published[[1]])))
 }
-body <- c(body, "", sprintf("CRAN check page: <%s>", check_url), "")
+head_lines <- c(head_lines, "", sprintf("CRAN check page: <%s>", check_url), "")
 
 if (nrow(results) > 0) {
   dates <- vapply(results$Flavor, check_date, "")
-  status <- as.character(results$Status)
-  mark <- ifelse(status == "OK", status, sprintf("**%s**", status))
-  body <- c(body, "## Results per flavor", "",
+  mark <- ifelse(results$Status == "OK", results$Status, sprintf("**%s**", results$Status))
+  head_lines <- c(head_lines, "## Results per flavor", "",
     "| Flavor | Version | Status | Checked | Log |",
     "|---|---|---|---|---|",
     sprintf("| %s | %s | %s | %s | [log](%s) |", results$Flavor, results$Version, mark, dates, log_url(results$Flavor)),
     "")
 } else {
-  body <- c(body, "No check results on CRAN.", "")
+  head_lines <- c(head_lines, "No check results on CRAN.", "")
 }
 
+# One block per distinct message, listing all flavors that share it.
+blocks <- list()
 if (nrow(bad) > 0) {
-  body <- c(body, "## Problems", "")
-  # One block per distinct message, listing all flavors that share it.
   groups <- split(bad, paste(bad$Version, bad$Check, bad$Status, bad$Output, sep = "\r"))
   groups <- groups[order(vapply(groups, function(g) g$Flavor[[1]], ""))]
   for (g in groups) {
     links <- paste(sprintf("[%s](%s)", g$Flavor, log_url(g$Flavor)), collapse = ", ")
     text <- excerpt(g$Output[[1]])
-    body <- c(body, "<details>",
+    b <- c("<details>",
       sprintf("<summary><b>%s</b>: %s (%d flavor%s)</summary>", g$Status[[1]], g$Check[[1]], nrow(g), if (nrow(g) > 1) "s" else ""),
       "", sprintf("Version %s on %s", g$Version[[1]], links), "")
     if (nzchar(text)) {
       f <- fence(text)
-      body <- c(body, paste0(f, "text"), text, f, "")
+      b <- c(b, paste0(f, "text"), text, f, "")
     }
-    body <- c(body, "</details>", "")
+    blocks[[length(blocks) + 1]] <- c(b, "</details>", "")
   }
 }
 
+tail_lines <- character()
+if (length(carried) > 0) {
+  tail_lines <- c(tail_lines, "## Not in this run's results", "",
+    "Previously reported, kept until the flavor reports again:", "",
+    sprintf("- %s", describe(carried)), "")
+}
 if (nrow(issues) > 0) {
-  body <- c(body, "## Additional issues", "",
+  tail_lines <- c(tail_lines, "## Additional issues", "",
     sprintf("- [%s](%s) (version %s)", issues$kind, issues$href, issues$Version), "")
 }
+if (length(keys) == 0) tail_lines <- c(tail_lines, "All CRAN checks OK.", "")
+tail_lines <- c(tail_lines, "---", sprintf("Last updated: %s by the `cran-status` workflow.", now))
 
-if (length(keys) == 0) body <- c(body, "All CRAN checks OK.", "")
-
-body <- c(body, "---",
-  sprintf("Last updated: %s by the `cran-status` workflow.", now))
-body_text <- paste(body, collapse = "\n")
-if (nchar(body_text) > 60000) {
-  body_text <- paste0(substr(body_text, 1, 60000), "\n\n[body truncated, see the CRAN check page]")
+# Stay well below the issue body limit (and the env var limit downstream) by
+# dropping whole problem blocks.
+limit <- 60000
+size <- function(x) sum(nchar(x, type = "bytes") + 1)
+used <- size(head_lines) + size(tail_lines) + 200
+kept <- list()
+for (b in blocks) {
+  if (used + size(b) > limit) break
+  kept[[length(kept) + 1]] <- b
+  used <- used + size(b)
 }
+problem_lines <- if (length(blocks) > 0) c("## Problems", "", unlist(kept)) else character()
+omitted <- length(blocks) - length(kept)
+if (omitted > 0) {
+  problem_lines <- c(problem_lines,
+    sprintf("%d more problem%s omitted, see the CRAN check page.", omitted, if (omitted == 1) "" else "s"), "")
+}
+body_text <- paste(c(head_lines, problem_lines, tail_lines), collapse = "\n")
 
 # Action --------------------------------------------------------------------
 
-describe <- function(k) {
-  k <- sub("^check:", "", k)
-  k <- sub("^issue:", "additional issue: ", k)
-  k <- sub("^deadline:", "deadline ", k)
-  gsub("|", ", ", k, fixed = TRUE)
-}
 change_list <- function() {
   added <- setdiff(keys, prev_keys)
-  removed <- setdiff(prev_keys[nzchar(prev_keys)], keys)
+  removed <- setdiff(prev_keys, keys)
   c(if (length(added)) c("New:", sprintf("- %s", describe(added))),
     if (length(removed)) c("Resolved:", sprintf("- %s", describe(removed))))
 }
 
 has_problems <- length(keys) > 0
-action <- if (has_problems && !prev_open) {
-  "create"
-} else if (has_problems && prev_fp == fingerprint) {
-  "update"
-} else if (has_problems) {
-  "comment"
-} else if (prev_open) {
-  "close"
-} else {
-  "none"
+# Key sets, not fingerprints, decide: an edited body may keep the same keys.
+changed <- !setequal(keys, prev_keys)
+if (prev_state == "open" && !nzchar(prev_fp)) {
+  message("open issue has no markers, refreshing it without a comment")
+  changed <- FALSE
 }
 
-message(sprintf("package: %s, problems: %d, fingerprint: %s, previous: %s",
-  pkg, length(keys), fingerprint, if (prev_open) prev_fp else "(no open issue)"))
+action <- switch(prev_state,
+  none = if (has_problems) "create" else "none",
+  open = if (!has_problems) "close" else if (changed) "comment" else "update",
+  closed = if (has_problems && changed) "reopen" else "none"
+)
+if (prev_state == "closed" && action == "none") {
+  message("tracking issue was closed by hand and the problem set is unchanged")
+}
+
+message(sprintf("package: %s, problems: %d, fingerprint: %s, previous (%s): %s",
+  pkg, length(keys), fingerprint, prev_state, if (nzchar(prev_fp)) prev_fp else "-"))
 for (k in keys) message("  ", k)
 
 write_out("body.md", body_text)
 if (action == "comment") {
   write_out("comment.md", c("CRAN check status changed.", "", change_list(), "", sprintf("Details: %s", check_url)))
+} else if (action == "reopen") {
+  write_out("comment.md", c("Reopening: the CRAN check status changed since this issue was closed.", "",
+    change_list(), "", sprintf("Details: %s", check_url)))
 } else if (action == "close") {
   write_out("comment.md", c("All CRAN checks OK", "", change_list()))
 }
