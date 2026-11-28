@@ -67,6 +67,7 @@
           size="sm"
           class="h-8 min-w-[3rem] px-2 text-xs font-bold"
           onclick={() => plotsStore.newestPage()}
+          aria-label="Newest plot ({plotsStore.pageLabel})"
         >
           {plotsStore.pageLabel}
         </Button>
@@ -123,6 +124,7 @@
           size="sm"
           class="h-8 min-w-[3rem] px-2 text-xs font-bold"
           onclick={() => plotsStore.zoomReset()}
+          aria-label="Reset zoom ({plotsStore.zoomLabel})"
         >
           {plotsStore.zoomLabel}
         </Button>
