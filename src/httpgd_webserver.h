@@ -89,8 +89,9 @@ class WebServer
   // Attach to a unigd device after start(). On success the device owns this
   // object and deletes it on close.
   bool attach(int devnum);
-  // Stops a server that was never attached.
-  void shutdown();
+  // Stops a server that was never attached. False if the server thread had to
+  // be left running; the object must then be leaked, not deleted.
+  bool shutdown();
 
   void device_start();
   void device_close();
@@ -130,7 +131,8 @@ class WebServer
   void setup();
   void run();
   bool wait_for_start();
-  void stop_server();
+  bool stop_server();
+  void abandon();
   void set_start_error(const std::string& t_error);
 };
 }  // namespace web

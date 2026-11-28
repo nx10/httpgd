@@ -2,6 +2,7 @@
 #include "httpgd_webserver.h"
 
 #define CROW_MAIN
+#include <R_ext/Print.h>
 #include <chrono>
 #include <cmath>
 #include <compat/optional.hpp>
@@ -172,7 +173,7 @@ std::string content_disposition(const std::string& name)
   return value;
 }
 
-// Comparison time does not depend on where the strings differ.
+// The content comparison is constant time; only the length can leak.
 bool equal_constant_time(const std::string& a, const std::string& b)
 {
   if (a.size() != b.size())
@@ -323,18 +324,27 @@ bool WebServer::attach(int devnum)
   return handle != nullptr;
 }
 
-void WebServer::shutdown()
+bool WebServer::shutdown()
 {
-  stop_server();
+  if (!stop_server())
+  {
+    abandon();
+    return false;
+  }
   if (m_server_thread.joinable())
   {
     m_server_thread.join();
   }
+  return true;
 }
 
 std::string WebServer::status_info()
 {
-  const auto ws_count = m_update_subs.size();
+  std::size_t ws_count;
+  {
+    std::lock_guard<std::mutex> _(m_mtx_update_subs);
+    ws_count = m_update_subs.size();
+  }
   return fmt::format("unigd: {}; httpgd: " HTTPGD_VERSION "; WebSocket connections: {}",
                      m_api->info(), ws_count);
 }
@@ -750,18 +760,35 @@ bool WebServer::wait_for_start()
   return false;
 }
 
-void WebServer::stop_server()
+bool WebServer::stop_server()
 {
   m_closing = true;
   // stop() is a no-op before the server exists, so wait until it is up or failed.
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
   while (!m_server_done)
   {
     if (m_app.wait_for_server_start(std::chrono::milliseconds(50)) ==
         std::cv_status::no_timeout)
     {
       m_app.stop();
-      return;
+      return true;
     }
+    if (std::chrono::steady_clock::now() > deadline)
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+void WebServer::abandon()
+{
+  // The server thread neither started nor failed. Joining could block R
+  // forever, so leave the thread and this object behind.
+  REprintf("httpgd: server thread did not stop, leaving it running.\n");
+  if (m_server_thread.joinable())
+  {
+    m_server_thread.detach();
   }
 }
 
@@ -795,7 +822,17 @@ void WebServer::device_close()
     std::lock_guard<std::mutex> _(m_mtx_calls);
     m_closing = true;
   }
-  stop_server();
+  if (!stop_server())
+  {
+    // Never started, so no handler can use the device.
+    if (m_api && m_ugd_handle)
+    {
+      m_api->device_destroy(m_ugd_handle);
+      m_ugd_handle = nullptr;
+    }
+    abandon();
+    return;
+  }
 
   // unigd stops waiting for the R thread (busy right here) once the device is
   // closing, so handlers in flight return promptly.

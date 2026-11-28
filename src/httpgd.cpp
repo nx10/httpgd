@@ -38,6 +38,16 @@
       host, port, wwwpath, cors, use_token, token, recording, silent, httpgd::rng::uuid(),
       title};
 
+  if (httpgd::ugd::api == nullptr)
+  {
+    cpp11::stop("unigd not initialized.");
+  }
+  // Already attached: do not open a second listener.
+  if (httpgd::ugd::api->device_get(devnum, httpgd::ugd::httpgd_client_id) != nullptr)
+  {
+    return false;
+  }
+
   auto* server = new httpgd::web::WebServer(conf);
   // Start before attaching: a failed start leaves the device without client,
   // so hgd_attach() can be retried.
@@ -45,14 +55,18 @@
   {
     const auto msg = fmt::format("Failed to start server on {}:{}: {}", host, port,
                                  server->start_error());
-    server->shutdown();
-    delete server;
+    if (server->shutdown())
+    {
+      delete server;
+    }
     cpp11::stop("%s", msg.c_str());
   }
   if (!server->attach(devnum))
   {
-    server->shutdown();
-    delete server;
+    if (server->shutdown())
+    {
+      delete server;
+    }
     return false;
   }
   return true;

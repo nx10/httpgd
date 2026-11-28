@@ -392,3 +392,16 @@ test_that("hgd_attach() can be retried after a failed start", {
   expect_lt(elapsed, 1)
   expect_equal(httr::status_code(res), 200)
 })
+
+test_that("hgd_attach() on an attached device opens no second server", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  port <- hgd_details()$port
+  expect_false(hgd_attach(which = dev.cur(), token = FALSE, silent = TRUE))
+  same_port <- hgd_details()$port
+  res <- fetch_get(hgd_url("state"))
+  dev.off()
+  expect_equal(same_port, port)
+  expect_equal(httr::status_code(res), 200)
+})
