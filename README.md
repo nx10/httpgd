@@ -21,7 +21,7 @@ Powered by [`unigd`](https://github.com/nx10/unigd).
 
 ## Demo
 
-![httpgd demo showing interactive plot viewer](https://user-images.githubusercontent.com/33600480/113182768-92eeda80-9253-11eb-9505-79de107024f7.gif)
+![httpgd demo: plots typed in R appear in the browser viewer, are re-rendered on resize, browsed in the history sidebar and exported](https://github.com/user-attachments/assets/6d32e05f-c02c-4e36-a708-b91cf7afb1de)
 
 ## Installation
 
