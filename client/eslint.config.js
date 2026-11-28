@@ -32,6 +32,6 @@ export default defineConfig(
     },
   },
   {
-    ignores: ["dist/", "node_modules/"],
+    ignores: ["dist/", "node_modules/", ".svelte-check/"],
   },
 );

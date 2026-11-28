@@ -4,6 +4,11 @@ updates:
     directory: "/client"
     schedule:
       interval: "monthly"
+    ignore:
+      # typescript-eslint and svelte-check need the TypeScript 6 JS API;
+      # TypeScript 7 is installed as @typescript/native.
+      - dependency-name: "typescript"
+        versions: [">=7"]
     groups:
       # Majors are left ungrouped so each gets its own PR.
       dev-minor-patch:
