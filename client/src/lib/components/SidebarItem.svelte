@@ -13,9 +13,10 @@
   let { plotId, selected, onselect, onremove }: Props = $props();
 
   // Only the newest plot can still change (incremental drawing on the active
-  // page), so only its thumbnail follows the current upid. Older plots keep
-  // the upid from when they were last newest; keeping their URLs stable
-  // avoids refetching every thumbnail whenever a new plot arrives.
+  // page), so only its thumbnail follows the current upid, once the updates
+  // settle (not every step while R draws). Older plots keep the upid from
+  // when they were last newest; keeping their URLs stable avoids refetching
+  // every thumbnail whenever a new plot arrives.
   const thumbUrl = $derived(plotsStore.getThumbnailUrl(plotId));
 </script>
 
