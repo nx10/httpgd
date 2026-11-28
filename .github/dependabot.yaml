@@ -1,19 +1,21 @@
 version: 2
 updates:
-- package-ecosystem: "npm"
-  directory: "/client"
-  schedule:
-    interval: "weekly"
-  groups:
-    production-dependencies:
-      dependency-type: production
-    development-dependencies:
-      dependency-type: development
-- package-ecosystem: "github-actions"
-  directory: "/"
-  schedule:
-    interval: "weekly"
-  groups:
-    actions:
-      patterns:
-      - "*"
+  - package-ecosystem: "npm"
+    directory: "/client"
+    schedule:
+      interval: "monthly"
+    groups:
+      # Majors are left ungrouped so each gets its own PR.
+      dev-minor-patch:
+        dependency-type: "development"
+        update-types: ["minor", "patch"]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      actions:
+        patterns: ["*"]
