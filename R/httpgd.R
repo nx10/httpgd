@@ -37,7 +37,7 @@
 #' @param token (Optional) security token. When set, all requests
 #'   need to include a token to be allowed. (Either in a request header
 #'   (`X-HTTPGD-TOKEN`) field or as a query parameter.)
-#'   This parameter can be set to `TRUE` to generate a random 8 character
+#'   This parameter can be set to `TRUE` to generate a random 16 character
 #'   alphanumeric token. A random token of the specified length is generated
 #'   when it is set to a number. `FALSE` deactivates the token.
 #' @param silent When set to `FALSE` no information will be printed to console.
@@ -123,7 +123,7 @@ hgd_attach <- function(which = dev.cur(),
   } else if (is.numeric(token)) {
     httpgd_random_token_(token)
   } else if (is.logical(token) && token) {
-    httpgd_random_token_(8)
+    httpgd_random_token_(16)
   } else {
     ""
   }

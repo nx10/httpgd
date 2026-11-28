@@ -128,3 +128,19 @@ test_that("No CORS headers unless cors = TRUE", {
   expect_false(any(grepl("^access-control-", names(httr::headers(res_off)))))
   expect_equal(httr::headers(res_on)[["access-control-allow-origin"]], "*")
 })
+
+test_that("Generated tokens are alphanumeric and distinct", {
+  toks <- vapply(1:50, function(i) hgd_generate_token(16), character(1))
+  expect_true(all(grepl("^[A-Za-z0-9]{16}$", toks)))
+  expect_equal(length(unique(toks)), length(toks))
+  expect_equal(hgd_generate_token(0), "")
+})
+
+test_that("Default token has 16 characters", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(silent = TRUE)
+  tok <- hgd_details()$token
+  dev.off()
+  expect_match(tok, "^[A-Za-z0-9]{16}$")
+})
