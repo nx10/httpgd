@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>httpgd demo stage</title>
+<link rel="stylesheet" href="stage.css">
+</head>
+<body>
+<main id="stage">
+  <section id="term" class="window">
+    <header class="bar"><span class="dots"><i></i><i></i><i></i></span><span class="bar-title">R</span></header>
+    <div id="term-body"><div id="term-lines"></div></div>
+  </section>
+  <div id="divider"><span class="grip"></span></div>
+  <section id="browser" class="window">
+    <header class="bar">
+      <span class="dots"><i></i><i></i><i></i></span>
+      <span id="url" class="url"><span id="url-text"></span></span>
+      <span id="download" class="download" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 19h14"/></svg>
+        <span id="download-name"></span>
+      </span>
+    </header>
+    <div id="page"><iframe id="viewer" title="httpgd"></iframe></div>
+  </section>
+</main>
+<svg id="pointer" viewBox="0 0 20 24" aria-hidden="true">
+  <path class="arrow" d="M2 1.5v18.2l4.6-4.4 3 6.9 3.1-1.3-3-6.8h6.5z"/>
+  <path class="resize" d="M1 12 6 7.5v2.8h8V7.5l5 4.5-5 4.5v-2.8H6v2.8z"/>
+</svg>
+<script src="stage.js"></script>
+</body>
+</html>

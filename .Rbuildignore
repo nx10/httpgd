@@ -27,3 +27,4 @@
 VENDOR\.md$
 ^\.lintr$
 ^tests/stress$
+^dev$
