@@ -59,6 +59,22 @@ class WebServer
     bool valid(const crow::request& req) const;
   };
 
+  // Marks a handler that uses the device; false once the device is closing.
+  class DeviceCall
+  {
+   public:
+    explicit DeviceCall(WebServer& t_server);
+    ~DeviceCall();
+    DeviceCall(const DeviceCall&) = delete;
+    DeviceCall& operator=(const DeviceCall&) = delete;
+
+    explicit operator bool() const { return m_ok; }
+
+   private:
+    WebServer& m_server;
+    bool m_ok;
+  };
+
  public:
   WebServer(const HttpgdServerConfig& t_config);
 
@@ -94,6 +110,7 @@ class WebServer
   bool m_running = false;
   std::atomic<bool> m_server_done{false};
   std::atomic<bool> m_closing{false};
+  std::atomic<int> m_device_calls{0};
   std::mutex m_mtx_start_error;
   std::string m_start_error;
 
@@ -104,6 +121,10 @@ class WebServer
   void stop_server();
   void set_start_error(const std::string& t_error);
 };
+
+// Destroys device handles left by closes that finished off the R thread.
+// R thread only.
+void release_deferred_handles();
 }  // namespace web
 }  // namespace httpgd
 

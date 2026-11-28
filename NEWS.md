@@ -18,6 +18,7 @@
 - `/plot` returns 400 for invalid sizes: `width` and `height` must be whole numbers from 1 to 10000 pixels and `zoom` a number from 0.01 to 100. Before, `zoom = 0` or very large sizes could make R allocate huge buffers.
 - `hgd()` waits for the server to start and errors with the reason when it cannot (for example when the port is in use, or for an invalid `host` or `port`), instead of crashing R or returning a device without a server. On Windows a port that is already in use is no longer silently shared.
 - Closing the device right after opening it no longer hangs.
+- Closing the device while a request that needs R (such as `/remove`, `/clear` or a re-render in `/plot`) is in progress no longer hangs R. New requests get 503 once the device is closing.
 
 # httpgd 2.1.4
 

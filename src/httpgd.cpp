@@ -26,6 +26,8 @@
   // wwwpath must be determined in R, because devtools overrides system.path
   // with a shim which results in an empty string *sometimes*.
 
+  httpgd::web::release_deferred_handles();
+
   if (port < 0 || port > 65535)
   {
     cpp11::stop("Invalid port: %d.", port);

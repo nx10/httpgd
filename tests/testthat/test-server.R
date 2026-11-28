@@ -243,3 +243,34 @@ test_that("Device can be closed right after opening", {
   }
   expect_equal(dev.list(), devs)
 })
+
+test_that("Closing the device with a request in flight does not hang", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  plot(1:10)
+  # Another process clears the plots in a loop; each request needs the R
+  # thread.
+  script <- tempfile(fileext = ".R")
+  writeLines(c(
+    sprintf("u <- %s", deparse(hgd_url("clear"))),
+    "end <- Sys.time() + 6",
+    "while (Sys.time() < end) {",
+    "  try(suppressWarnings(readLines(url(u), warn = FALSE)), silent = TRUE)",
+    "}"
+  ), script)
+  system2(file.path(R.home("bin"), "Rscript"), shQuote(script),
+    wait = FALSE, stdout = FALSE, stderr = FALSE
+  )
+  Sys.sleep(3)
+  # Keep the R thread busy without serving events so a request waits for it.
+  m <- matrix(stats::runif(1e6), 1000)
+  invisible(crossprod(m))
+  dev.off()
+  # R is still usable and later devices work.
+  Sys.sleep(1)
+  hgd(token = FALSE, silent = TRUE)
+  res <- fetch_get(hgd_url("state"))
+  dev.off()
+  expect_equal(httr::status_code(res), 200)
+})

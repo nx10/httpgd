@@ -9,6 +9,8 @@
 #include <cstring>
 #include <memory>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 #include <crow.h>
 #include <fmt/format.h>
@@ -168,7 +170,32 @@ std::string content_disposition(const std::string& name)
   return value;
 }
 
+std::mutex& deferred_mutex()
+{
+  static std::mutex m;
+  return m;
+}
+
+std::vector<std::pair<unigd_api_v1*, UNIGD_HANDLE>>& deferred_handles()
+{
+  static std::vector<std::pair<unigd_api_v1*, UNIGD_HANDLE>> v;
+  return v;
+}
+
 }  // namespace
+
+void release_deferred_handles()
+{
+  std::vector<std::pair<unigd_api_v1*, UNIGD_HANDLE>> handles;
+  {
+    std::lock_guard<std::mutex> _(deferred_mutex());
+    handles.swap(deferred_handles());
+  }
+  for (const auto& h : handles)
+  {
+    h.first->device_destroy(h.second);
+  }
+}
 
 void HttpgdLogHandler::log(std::string message, crow::LogLevel level)
 {
@@ -375,6 +402,11 @@ void WebServer::setup()
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
           [&]()
           {
+            DeviceCall call(*this);
+            if (!call)
+            {
+              return crow::response(crow::status::SERVICE_UNAVAILABLE);
+            }
             if (m_api)
             {
               const auto state = m_api->device_state(m_ugd_handle);
@@ -416,6 +448,11 @@ void WebServer::setup()
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
           [&](const crow::request& req)
           {
+            DeviceCall call(*this);
+            if (!call)
+            {
+              return crow::response(crow::status::SERVICE_UNAVAILABLE);
+            }
             const auto p_index = param_to<int>(req.url_params.get("index"));
             const auto p_limit = param_to<int>(req.url_params.get("limit"));
 
@@ -446,6 +483,11 @@ void WebServer::setup()
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
           [&](const crow::request& req)
           {
+            DeviceCall call(*this);
+            if (!call)
+            {
+              return crow::response(crow::status::SERVICE_UNAVAILABLE);
+            }
             const char* q_width = req.url_params.get("width");
             const char* q_height = req.url_params.get("height");
             const char* q_zoom = req.url_params.get("zoom");
@@ -534,6 +576,11 @@ void WebServer::setup()
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
           [&](const crow::request& req)
           {
+            DeviceCall call(*this);
+            if (!call)
+            {
+              return crow::response(crow::status::SERVICE_UNAVAILABLE);
+            }
             const auto p_id = req_find_id(m_api, m_ugd_handle, req);
             if (!p_id)
             {
@@ -554,6 +601,11 @@ void WebServer::setup()
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
           [&]()
           {
+            DeviceCall call(*this);
+            if (!call)
+            {
+              return crow::response(crow::status::SERVICE_UNAVAILABLE);
+            }
             if (!m_api)
             {
               return crow::response(crow::status::INTERNAL_SERVER_ERROR);
@@ -701,21 +753,64 @@ void WebServer::stop_server()
   }
 }
 
+WebServer::DeviceCall::DeviceCall(WebServer& t_server) : m_server(t_server)
+{
+  // Count first, then check: device_close() sets the flag, then reads the count.
+  ++m_server.m_device_calls;
+  m_ok = !m_server.m_closing;
+}
+
+WebServer::DeviceCall::~DeviceCall()
+{
+  --m_server.m_device_calls;
+}
+
 void WebServer::device_close()
 {
+  release_deferred_handles();
   stop_server();
 
-  if (m_server_thread.joinable())
+  // Handlers in flight finish on their own, except one that waits for the R
+  // thread (busy right here) in a unigd version that keeps waiting while the
+  // device closes.
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  while (m_device_calls > 0 && std::chrono::steady_clock::now() < deadline)
   {
-    m_server_thread.join();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
 
-  if (m_api && m_ugd_handle)
+  if (m_device_calls == 0)
   {
-    m_api->device_destroy(m_ugd_handle);
+    if (m_server_thread.joinable())
+    {
+      m_server_thread.join();
+    }
+    if (m_api && m_ugd_handle)
+    {
+      m_api->device_destroy(m_ugd_handle);
+    }
+    delete this;  // attention!
+    return;
   }
 
-  delete this;  // attention!
+  // Joining now would deadlock: join once the R thread has served the handler.
+  // The handle keeps the unigd device alive until then and is destroyed on
+  // the R thread later.
+  std::thread(
+      [this]()
+      {
+        if (m_server_thread.joinable())
+        {
+          m_server_thread.join();
+        }
+        if (m_api && m_ugd_handle)
+        {
+          std::lock_guard<std::mutex> _(deferred_mutex());
+          deferred_handles().emplace_back(m_api, m_ugd_handle);
+        }
+        delete this;
+      })
+      .detach();
 }
 
 void WebServer::broadcast_state(const unigd_device_state& t_state)
