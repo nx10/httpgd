@@ -169,7 +169,20 @@ hgd_url(ws = 0)
 
 ## Fonts
 
-Plots name their fonts but do not contain them, so the browser draws text with its own font of that name. When R runs on another machine, the browser may not have the font and uses a fallback, so text looks different and may not fit its space. The `web_fonts` argument of `hgd()` adds fonts to the plots, and takes the same values as in `unigd::ugd()`. The viewer shows plots as images, and browsers do not load fonts from URLs for images, so the fonts must be embedded. With `repositories = NULL`, `systemfonts::fonts_as_import()` embeds fonts as R finds them, here the regular and bold faces of the family that R uses for `"sans"`:
+Plots name their fonts but do not contain them, so the browser draws text with its own font of that name. When R runs on another machine, the browser may not have the font and uses a fallback, so text looks different and may not fit its space. The `web_fonts` argument of `hgd()` adds web fonts to the plots, and takes the same values as in `unigd::ugd()`, for example a URL from Google Fonts:
+
+```R
+hgd(
+  system_fonts = list(sans = "Roboto"),
+  web_fonts = "https://fonts.googleapis.com/css2?family=Roboto:wght@400;700"
+)
+```
+
+The plots name the font that R measured the text with, so the font must also be available to R (here installed, and selected for `"sans"` with `system_fonts`). Font family names in `web_fonts` are looked up online once, when the device opens.
+
+With web fonts, the viewer shows the plot inline in the page instead of as an image, as browsers do not load fonts from URLs for images. The page gets the fonts once, and the browser loads them once for all plots and sizes. An inline plot is part of the page, so very large plots (many thousands of points) make the viewer slower than as an image. The thumbnails in the sidebar and the preview of the export dialog are still images in the fonts of the browser, and so are PNGs that the viewer makes itself (copy and download PNG in the toolbar). PNGs from the export dialog are rendered on the server with the fonts installed there, and SVGs (`svg` and `svgz`) from the viewer or the server carry the web fonts. Portable SVGs (`svgp` and `svgzp`) have none.
+
+A browser without access to the font URLs, for example without internet access, needs the fonts embedded. With `repositories = NULL`, `systemfonts::fonts_as_import()` embeds fonts as R finds them, here the regular and bold faces of the family that R uses for `"sans"`:
 
 ```R
 sans <- systemfonts::font_info("sans")$family
@@ -178,8 +191,4 @@ hgd(web_fonts = systemfonts::fonts_as_import(
 ))
 ```
 
-If `system_fonts` maps `sans` to another family, embed that family instead. If the plots use italic text, add the italic faces with `italic = TRUE` (e.g. `italic = c(FALSE, FALSE, TRUE, TRUE)` with each family and weight given twice).
-
-Embedded fonts are not cached separately: they are part of every plot the server sends, so every `/plot` response, every resize of the viewer and every thumbnail carries the font files, a third larger than the files as they are base64 encoded. Regular and bold Arial add about 2.7 MB to each of them. Use this only where the connection to the server is fast enough for that.
-
-Only SVG plots (`svg` and `svgz`) carry the fonts. Portable SVG exports (`svgp` and `svgzp`) have none. Fonts from URLs, such as Google Fonts, apply to plots that are opened as documents or inlined into a page, for example an SVG downloaded from the viewer, but not to the viewer itself. Alternatively, install the fonts that the plots use (see `systemfonts::font_info("sans")`) on the computer that runs the browser.
+Embedded fonts are part of every SVG the server sends, a third larger than the font files as they are base64 encoded: regular and bold Arial add about 2.7 MB to each thumbnail and SVG download, but not to the plot in the viewer. Alternatively, install the fonts that the plots use (see `systemfonts::font_info("sans")`) on the computer that runs the browser.

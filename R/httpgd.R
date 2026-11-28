@@ -49,14 +49,13 @@
 #'   with [hgd_title()].
 #' @param web_fonts Web fonts to use in the SVG output (`svg` and `svgz`, not
 #'   the portable `svgp` and `svgzp`), so that clients do not need the fonts
-#'   installed (see [unigd::ugd()]). The web client shows plots as images,
-#'   which only use fonts embedded in the SVG, not fonts from URLs. Embedded
-#'   fonts are sent with every plot response, resize and thumbnail. See the
-#'   "Fonts" section of `vignette("b04_remote-access")`.
+#'   installed (see [unigd::ugd()]). With web fonts, the web client shows
+#'   the plot inline as portable SVG, with the fonts added to the page once.
+#'   See the "Fonts" section of `vignette("b04_remote-access")`.
 #'
 #' @return No return value, called to initialize graphics device.
 #'
-#' @importFrom unigd ugd
+#' @importFrom unigd ugd ugd_web_fonts_css
 #' @export
 #'
 #' @examples
@@ -88,6 +87,8 @@ hgd <-
            title = getOption("httpgd.title", "httpgd"),
            web_fonts = getOption("httpgd.web_fonts", list())) {
     stop_if_invalid_title(title)
+    # Resolved once, for the SVGs and for the viewer page
+    web_fonts <- ugd_web_fonts_css(web_fonts)
     udev <- ugd(
       width / zoom,
       height / zoom,
@@ -109,7 +110,8 @@ hgd <-
       cors = cors,
       token = token,
       silent = silent,
-      title = title
+      title = title,
+      web_fonts_css = web_fonts
     )) {
       stop("Failed to start server. (Port might be in use.)")
     }
@@ -123,7 +125,8 @@ hgd_attach <- function(which = dev.cur(),
                        cors = getOption("httpgd.cors", FALSE),
                        token = getOption("httpgd.token", TRUE),
                        silent = getOption("httpgd.silent", FALSE),
-                       title = getOption("httpgd.title", "httpgd")) {
+                       title = getOption("httpgd.title", "httpgd"),
+                       web_fonts_css = "") {
   stop_if_invalid_title(title)
   stop_if_not_unigd_device(which)
   tok <- if (is.character(token)) {
@@ -144,7 +147,8 @@ hgd_attach <- function(which = dev.cur(),
     tok,
     silent,
     wwwpath = system.file("www", package = "httpgd"),
-    title = title
+    title = title,
+    web_fonts_css = web_fonts_css
   )
 
   if (attached && !silent) {

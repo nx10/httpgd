@@ -4,7 +4,13 @@ import type {
   RendererResponse,
   InfoResponse,
 } from "./types";
-import { fetchState, fetchPlots, fetchRenderers, fetchInfo } from "./api";
+import {
+  fetchState,
+  fetchPlots,
+  fetchRenderers,
+  fetchInfo,
+  fetchWebFonts,
+} from "./api";
 import { WebSocketManager } from "./websocket";
 import { wsUrl } from "./url";
 
@@ -29,6 +35,7 @@ export interface ConnectionCallbacks {
   onDeviceActiveChanged: (active: boolean) => void;
   onRenderersChanged: (renderers: RendererResponse[]) => void;
   onTitleChanged: (title: string) => void;
+  onWebFontsChanged: (css: string) => void;
 }
 
 export class Connection {
@@ -52,6 +59,8 @@ export class Connection {
   private refresh: Promise<void> | null = null;
   private infoPending = false;
   private plotsPending = false;
+  // Until /fonts.css answered for this server.
+  private webFontsPending = false;
 
   // API base URL in use (ends in "/").
   base: string;
@@ -149,10 +158,13 @@ export class Connection {
                 return;
               }
               await this.updateRenderers(gen);
+              this.webFontsPending = true;
               this.plotsPending = true;
             }
             if (this.plotsPending) {
               this.plotsPending = false;
+              // Before plots, so the first plot is shown in the right mode.
+              if (this.webFontsPending) await this.updateWebFonts(gen);
               await this.updatePlots(gen);
             }
           }
@@ -192,6 +204,18 @@ export class Connection {
       this.callbacks.onRenderersChanged(this.renderers);
     } catch {
       // ignore fetch errors
+    }
+  }
+
+  // On errors the mode stays as it is, and the next state retries.
+  private async updateWebFonts(gen: number): Promise<void> {
+    try {
+      const css = await fetchWebFonts(this.base, this.token);
+      if (gen !== this.generation) return;
+      this.webFontsPending = false;
+      this.callbacks.onWebFontsChanged(css);
+    } catch {
+      // retried
     }
   }
 
@@ -349,7 +373,12 @@ export class Connection {
     // on this port, so plot ids and upids restart): refresh info first.
     if (!this.info || (state.id !== undefined && state.id !== this.info.id)) {
       this.refreshAll();
-    } else if (!old || old.upid !== state.upid || old.hsize !== state.hsize) {
+    } else if (
+      !old ||
+      old.upid !== state.upid ||
+      old.hsize !== state.hsize ||
+      this.webFontsPending
+    ) {
       this.requestPlots();
     }
   }

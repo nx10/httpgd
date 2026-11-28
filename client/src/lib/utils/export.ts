@@ -24,6 +24,29 @@ function toPNGBlob(image: HTMLImageElement): Promise<Blob> {
 }
 
 /**
+ * Load an image, e.g. to draw it.
+ */
+export function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    const timer = setTimeout(() => {
+      image.src = "";
+      reject(new Error("Image load timed out"));
+    }, R_TIMEOUT);
+    image.crossOrigin = "anonymous";
+    image.onload = () => {
+      clearTimeout(timer);
+      resolve(image);
+    };
+    image.onerror = () => {
+      clearTimeout(timer);
+      reject(new Error("Failed to load image"));
+    };
+    image.src = src;
+  });
+}
+
+/**
  * Trigger a browser file download from a URL.
  * When `openInTab` is true, opens the URL in a new tab instead.
  */
@@ -84,10 +107,12 @@ export async function downloadImgPNG(
  * was used, or `"failed"` if both failed.
  */
 export async function copyPNG(
-  image: HTMLImageElement,
+  image: HTMLImageElement | Promise<HTMLImageElement>,
   fallbackFilename = "plot.png",
 ): Promise<CopyResult> {
-  const blobPromise = toPNGBlob(image);
+  // Called synchronously with the image still loading, so the ClipboardItem
+  // is created within the user gesture (Safari).
+  const blobPromise = Promise.resolve(image).then(toPNGBlob);
 
   if (
     window.isSecureContext &&

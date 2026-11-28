@@ -34,6 +34,7 @@ struct HttpgdServerConfig
   bool silent;
   std::string id;
   std::string title;
+  std::string web_fonts_css;
 };
 
 class HttpgdLogHandler : public crow::ILogHandler

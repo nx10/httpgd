@@ -9,7 +9,7 @@ test_that("API routes work under a path prefix", {
   plot(1:10)
   port <- hgd_details()$port
   base <- sprintf("http://127.0.0.1:%d/x/y", port)
-  eps <- c("live", "state", "plots", "plot", "renderers", "info")
+  eps <- c("live", "state", "plots", "plot", "renderers", "info", "fonts.css")
   status <- vapply(
     eps,
     function(ep) httr::status_code(fetch_get(hgd_url(ep, host = base))),
