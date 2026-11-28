@@ -75,7 +75,7 @@
       onloadstart={onLoadStart}
     />
   {:else}
-    <div class="text-muted-foreground flex flex-col items-center gap-3">
+    <div class="flex flex-col items-center gap-3 text-muted-foreground">
       <ImageOff class="h-12 w-12 opacity-30" />
       <p class="text-sm opacity-50">Waiting for plots</p>
     </div>
