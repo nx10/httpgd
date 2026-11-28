@@ -3,6 +3,7 @@
 
 #define CROW_MAIN
 #include <compat/optional.hpp>
+#include <cstring>
 #include <memory>
 
 #include <crow.h>
@@ -93,6 +94,69 @@ bool is_static_file_name(const std::string& name)
     }
   }
   return true;
+}
+
+// Content-Disposition for a client supplied file name. Drops control
+// characters (no header injection) and replaces quotes, backslashes and path
+// separators. Non-ASCII names get an RFC 5987 filename* next to the ASCII
+// fallback.
+std::string content_disposition(const std::string& name)
+{
+  std::string ascii;
+  std::string utf8;
+  bool non_ascii = false;
+  for (const char ch : name)
+  {
+    const auto c = static_cast<unsigned char>(ch);
+    if (c < 0x20 || c == 0x7f)
+    {
+      continue;
+    }
+    const char safe = (c == '"' || c == '\\' || c == '/' || c == ':') ? '_' : ch;
+    utf8 += safe;
+    if (c < 0x80)
+    {
+      ascii += safe;
+    }
+    else
+    {
+      non_ascii = true;
+      if (c >= 0xc0)  // one '_' per UTF-8 sequence
+      {
+        ascii += '_';
+      }
+    }
+  }
+  if (ascii.size() > 255)
+  {
+    ascii.resize(255);
+  }
+  if (ascii.empty())
+  {
+    ascii = "plot";
+  }
+  std::string value = "attachment; filename=\"" + ascii + "\"";
+  if (non_ascii)
+  {
+    static const char hex[] = "0123456789ABCDEF";
+    value += "; filename*=UTF-8''";
+    for (const char ch : utf8)
+    {
+      const auto c = static_cast<unsigned char>(ch);
+      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+          std::strchr("!#$&+-.^_`|~", c) != nullptr)
+      {
+        value += ch;
+      }
+      else
+      {
+        value += '%';
+        value += hex[c >> 4];
+        value += hex[c & 0xf];
+      }
+    }
+  }
+  return value;
 }
 
 }  // namespace
@@ -423,8 +487,7 @@ void WebServer::run()
 
               if (p_download)
               {
-                res.add_header("Content-Disposition",
-                               fmt::format("attachment; filename=\"{}\"", *p_download));
+                res.add_header("Content-Disposition", content_disposition(*p_download));
               }
               return res;
             }

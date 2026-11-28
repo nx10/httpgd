@@ -14,6 +14,7 @@
 - The static file route only serves plain file names from the client directory. Before, on Windows, a path with `..\` could read files outside of it. Crow's default `/static/` route (files in a `static/` folder of the working directory) is disabled.
 - `hgd(cors = FALSE)`, the default, now sends no CORS headers. Before, `Access-Control-Allow-Origin: *` was sent regardless of `cors`.
 - Security tokens are drawn from the operating system's random source instead of a time-seeded generator, and `token = TRUE` now generates 16 instead of 8 characters.
+- The `download` file name of `/plot` is sanitized before it goes into the `Content-Disposition` header: control characters are removed, quotes, backslashes and path separators are replaced, and non-ASCII names are sent as RFC 5987 `filename*`.
 
 # httpgd 2.1.4
 

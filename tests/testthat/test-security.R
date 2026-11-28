@@ -144,3 +144,30 @@ test_that("Default token has 16 characters", {
   dev.off()
   expect_match(tok, "^[A-Za-z0-9]{16}$")
 })
+
+test_that("Download file name is sanitized", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  plot.new()
+  disposition <- function(name) {
+    res <- fetch_get(hgd_url("plot", download = name))
+    list(
+      status = httr::status_code(res),
+      value = httr::headers(res)[["content-disposition"]],
+      injected = httr::headers(res)[["x-injected"]]
+    )
+  }
+  injected <- disposition("a\r\nX-Injected: 1\".svg")
+  separators <- disposition("../dir\\plot.svg")
+  unicode <- disposition(paste0("pl", intToUtf8(246), "t.svg"))
+  dev.off()
+  expect_equal(injected$status, 200)
+  expect_null(injected$injected)
+  expect_equal(injected$value, "attachment; filename=\"aX-Injected_ 1_.svg\"")
+  expect_equal(separators$value, "attachment; filename=\".._dir_plot.svg\"")
+  expect_equal(
+    unicode$value,
+    "attachment; filename=\"pl_t.svg\"; filename*=UTF-8''pl%C3%B6t.svg"
+  )
+})
