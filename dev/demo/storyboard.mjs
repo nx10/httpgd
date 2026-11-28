@@ -63,7 +63,7 @@ export const storyboard = [
     async run(d) {
       const v = d.viewer;
       const bar = await d.toolbar();
-      await d.click(bar.locator('button[aria-haspopup="menu"]'));
+      await d.click(bar.getByRole('button', { name: 'More actions' }));
       const item = v.getByRole('menuitem', { name: /^Export/ });
       await item.waitFor();
       await d.sleep(250);
