@@ -75,17 +75,21 @@ test_that("the server answers while R is busy and catches up afterwards", {
 
   pid_file <- start_r_background(busy_client_lines(port, dir))
   on.exit(stop_r_background(pid_file), add = TRUE, after = FALSE)
-  end <- Sys.time() + 30
-  while (!file.exists(file.path(dir, "ready")) && Sys.time() < end) Sys.sleep(0.05)
-  expect_true(file.exists(file.path(dir, "ready")))
+  wait_for_file <- function(name) {
+    end <- Sys.time() + 30
+    while (!file.exists(file.path(dir, name)) && Sys.time() < end) {
+      Sys.sleep(0.05)
+    }
+    file.exists(file.path(dir, name))
+  }
+  expect_true(wait_for_file("ready"))
 
   file.create(file.path(dir, "go"))
   httpgd_test_block_(4000)
   block_end <- as.numeric(Sys.time())
 
   # R is available again: the skipped tasks run, the client is notified.
-  end <- Sys.time() + 30
-  while (!file.exists(file.path(dir, "res.rds")) && Sys.time() < end) Sys.sleep(0.05)
+  expect_true(wait_for_file("res.rds"))
   res <- readRDS(file.path(dir, "res.rds"))
 
   expect_equal(res$state$status, 200L)
