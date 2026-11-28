@@ -1,0 +1,192 @@
+/* Colours from man/figures/httpgd_logo.svg. */
+:root {
+  --navy: #11223d;
+  --ink: #0a0a0a;
+  --text: #dbe2e3;
+  --muted: #b7c4c8;
+  --yellow: #ffdd55;
+  --red: #e57373;
+  --green: #8fbf5a;
+  --chrome: #eef1f3;
+  --chrome-line: #dde2e5;
+  --gap: 12px;
+  --divider: 10px;
+  --term-w: 345px;
+  --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --sans: system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--navy);
+}
+
+#stage {
+  position: absolute;
+  inset: 0;
+  padding: var(--gap);
+  display: grid;
+  grid-template-columns: var(--term-w) var(--divider) 1fr;
+}
+
+.window {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.35);
+}
+
+.bar {
+  flex: none;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  font: 12px var(--sans);
+}
+
+.dots { display: flex; gap: 6px; flex: none; }
+.dots i { width: 10px; height: 10px; border-radius: 50%; }
+
+#term { background: var(--ink); }
+#term .bar { color: var(--muted); }
+#term .dots i { background: #2b2f33; }
+
+#term-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 2px 12px 12px;
+  font: 12px/1.55 var(--mono);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+.line { white-space: pre-wrap; word-break: break-all; min-height: 1.55em; }
+.line.out { color: var(--muted); }
+.p { color: var(--yellow); }
+.s { color: var(--red); }
+.n { color: var(--green); }
+.c { color: #7d8b90; }
+
+.caret {
+  display: inline-block;
+  width: 0.6em;
+  height: 1.2em;
+  margin-bottom: -0.22em;
+  background: var(--yellow);
+  animation: blink 1s steps(1) infinite;
+}
+.typing .caret { animation: none; }
+@keyframes blink { 50% { opacity: 0; } }
+
+#divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#divider .grip {
+  width: 4px;
+  height: 36px;
+  border-radius: 2px;
+  background: var(--muted);
+  opacity: 0.35;
+  transition: opacity 0.15s, height 0.15s;
+}
+#divider.active .grip { opacity: 0.9; height: 48px; }
+
+#browser { background: #fff; }
+#browser .bar {
+  background: var(--chrome);
+  border-bottom: 1px solid var(--chrome-line);
+}
+#browser .dots i { background: #cfd5d9; }
+
+.url {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: #fff;
+  color: #5b6770;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#url-text { transition: opacity 0.2s; }
+
+.download {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px 0 7px;
+  border-radius: 6px;
+  background: #fff;
+  color: #2b3640;
+  animation: pop 0.25s ease-out;
+}
+.download svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@keyframes pop { from { opacity: 0; transform: translateY(-3px); } }
+
+#page { position: relative; flex: 1; min-height: 0; background: #fff; }
+#viewer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+#viewer.shown { opacity: 1; }
+
+#pointer {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 17px;
+  height: 21px;
+  pointer-events: none;
+  z-index: 10;
+  fill: #fff;
+  stroke: #111;
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.4));
+  transform-origin: 1.7px 1.3px;
+  transition: transform 0.08s, opacity 0.2s;
+  opacity: 0;
+}
+#pointer.shown { opacity: 1; }
+#pointer.down { transform: scale(0.86); }
+#pointer .resize { display: none; }
+#pointer.resizing .arrow { display: none; }
+#pointer.resizing .resize { display: inline; }
+#pointer.resizing { transform: none; }
+
+/* Loop seam: everything fades to the empty start frame. */
+#term-lines, .download { transition: opacity 0.35s; }
+.fading #term-lines, .fading #viewer, .fading #url-text, .fading .download { opacity: 0 !important; }
+[hidden] { display: none !important; }
