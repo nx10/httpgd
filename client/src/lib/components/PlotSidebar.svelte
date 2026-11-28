@@ -31,7 +31,7 @@
 </script>
 
 <div
-  class="bg-sidebar flex h-full w-[20%] min-w-[120px] flex-col border-l transition-all duration-300 {uiStore.sidebarVisible
+  class="flex h-full w-[20%] min-w-[120px] flex-col border-l bg-sidebar transition-all duration-300 {uiStore.sidebarVisible
     ? 'translate-x-0'
     : 'translate-x-full'}"
   class:hidden={!uiStore.sidebarVisible}

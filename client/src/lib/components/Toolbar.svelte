@@ -37,7 +37,7 @@
 
 <div
   use:autofade
-  class="bg-background/90 absolute top-2 right-2 z-10 flex items-center gap-0.5 rounded-lg border p-1 shadow-sm backdrop-blur-sm transition-all duration-500"
+  class="absolute top-2 right-2 z-10 flex items-center gap-0.5 rounded-lg border bg-background/90 p-1 shadow-sm backdrop-blur-sm transition-all duration-500"
 >
   <!-- Navigation -->
   <Tooltip.Root>
@@ -155,7 +155,7 @@
           {...props}
           variant="ghost"
           size="icon"
-          class="hover:text-destructive h-8 w-8"
+          class="h-8 w-8 hover:text-destructive"
           onclick={onremove}
         >
           <X class="h-4 w-4" />

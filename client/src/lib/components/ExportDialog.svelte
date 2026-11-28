@@ -125,7 +125,7 @@
         <img
           src={previewUrl}
           alt="Export preview"
-          class="bg-muted max-h-full max-w-full rounded border object-contain shadow-sm"
+          class="max-h-full max-w-full rounded border bg-muted object-contain shadow-sm"
         />
       {:else}
         <p class="text-muted-foreground">No plot selected.</p>
@@ -134,14 +134,14 @@
 
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div class="flex items-center gap-2">
-        <span class="text-muted-foreground text-sm">Size:</span>
+        <span class="text-sm text-muted-foreground">Size:</span>
         <input
           type="number"
           min={MIN_SIZE}
           max={MAX_SIZE}
           bind:value={inputWidth}
           disabled={!hasPlot}
-          class="bg-background h-9 w-20 rounded-md border px-3 text-sm {validWidth &&
+          class="h-9 w-20 rounded-md border bg-background px-3 text-sm {validWidth &&
           validArea
             ? ''
             : 'border-destructive bg-destructive/10'}"
@@ -153,7 +153,7 @@
           max={MAX_SIZE}
           bind:value={inputHeight}
           disabled={!hasPlot}
-          class="bg-background h-9 w-20 rounded-md border px-3 text-sm {validHeight &&
+          class="h-9 w-20 rounded-md border bg-background px-3 text-sm {validHeight &&
           validArea
             ? ''
             : 'border-destructive bg-destructive/10'}"
@@ -165,14 +165,14 @@
           max={MAX_ZOOM}
           bind:value={inputZoom}
           disabled={!hasPlot}
-          class="bg-background h-9 w-20 rounded-md border px-3 text-sm {validZoom
+          class="h-9 w-20 rounded-md border bg-background px-3 text-sm {validZoom
             ? ''
             : 'border-destructive bg-destructive/10'}"
         />
-        <span class="text-muted-foreground text-sm">%</span>
+        <span class="text-sm text-muted-foreground">%</span>
       </div>
       {#if !validArea}
-        <p class="text-destructive w-full text-sm">
+        <p class="w-full text-sm text-destructive">
           Width times height must be at most 50 megapixels.
         </p>
       {/if}
@@ -181,7 +181,7 @@
         <select
           bind:value={selectedFormat}
           disabled={!hasPlot}
-          class="bg-background text-foreground h-9 rounded-md border px-3 text-sm"
+          class="h-9 rounded-md border bg-background px-3 text-sm text-foreground"
         >
           {#each getRenderersList() as r (r.id)}
             <option value={r.id} title={r.descr}>
