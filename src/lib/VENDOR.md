@@ -75,11 +75,18 @@
       request's `req_` and handled into its `res`. Reading is not resumed
       after a deferred response, which also avoids the streamed write branch
       of `do_write_general()`, which never restarts reading.
-    - **http_connection.h `complete_request()`, `drain_and_close()`** - after
-      a deferred response, the connection sends FIN and reads and drops the
-      remaining input until the client closes or the deadline passes, instead
-      of closing with unread input (which resets the connection and can lose
-      the response).
+    - **http_connection.h `complete_request()`, `write_deferred()`,
+      `drain_and_close()`** - a deferred response is written asynchronously
+      under the deadline (a client that does not read can not block the IO
+      thread). Then the connection sends FIN and reads and drops the remaining
+      input until the client closes or the deadline passes, instead of closing
+      with unread input (which resets the connection and can lose the
+      response).
+    - **http_connection.h `handle()`** - removed the `Connection: Keep-Alive`
+      header that upstream set on `res` after the handler returned. For a
+      synchronous response it came after the response was written
+      (`prepare_buffers()` emits the header itself), so it leaked into the
+      next response on the connection.
 
 httpgd also builds Crow with `CROW_DISABLE_STATIC_DIR` (`src/Makevars*`), which
 removes the built-in `/static/<path>` route serving `static/` of the working

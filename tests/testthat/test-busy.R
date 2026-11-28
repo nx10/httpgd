@@ -106,41 +106,20 @@ test_that("keep-alive connections serve several requests", {
   port <- hgd_details()$port
   con <- raw_connect(port, timeout = 10)
   on.exit(close(con), add = TRUE, after = FALSE)
-  # Reads one response by its Content-Length (bytewise: readLines() buffers).
-  read_response <- function() {
-    head <- raw()
-    end_of_head <- as.raw(c(13, 10, 13, 10))
-    while (length(head) < 4 || !identical(tail(head, 4), end_of_head)) {
-      byte <- readBin(con, "raw", 1)
-      if (length(byte) == 0) break
-      head <- c(head, byte)
-    }
-    lines <- strsplit(rawToChar(head), "\r\n", fixed = TRUE)[[1]]
-    len <- grep("^content-length:", lines, ignore.case = TRUE, value = TRUE)
-    len <- if (length(len)) as.integer(sub("^[^:]*:", "", len[1])) else 0L
-    body <- raw()
-    while (length(body) < len) {
-      part <- readBin(con, "raw", len - length(body))
-      if (length(part) == 0) break
-      body <- c(body, part)
-    }
-    body <- rawToChar(body)
-    list(status = if (length(lines)) lines[1] else "", body = body)
-  }
   req <- raw_request("/state", sprintf("Host: 127.0.0.1:%d", port))
   for (i in 1:2) {
     writeBin(charToRaw(req), con)
-    res <- read_response()
+    res <- http_read_response(con)
     expect_match(res$status, "200", fixed = TRUE)
     expect_match(res$body, "upid", fixed = TRUE)
   }
   # A plot that needs no R and does not wait keeps the connection too.
   host <- sprintf("Host: 127.0.0.1:%d", port)
   writeBin(charToRaw(raw_request("/plot", host)), con)
-  res <- read_response()
+  res <- http_read_response(con)
   expect_match(res$status, "200", fixed = TRUE)
   writeBin(charToRaw(req), con)
-  res <- read_response()
+  res <- http_read_response(con)
   expect_match(res$status, "200", fixed = TRUE)
 })
 
@@ -154,18 +133,42 @@ test_that("a pipelined request after one that waits for R is not mixed up", {
   host <- sprintf("Host: 127.0.0.1:%d", port)
   con <- raw_connect(port, timeout = 10)
   on.exit(close(con), add = TRUE, after = FALSE)
-  # Both requests in one write, so the server reads them together.
+  # Both requests and more input in one write, so the server reads them
+  # together and has unread input when it closes.
   writeBin(charToRaw(paste0(
     raw_request("/plot?width=500&height=400", host),
-    raw_request("/state", host)
+    raw_request("/state", host),
+    strrep("x", 20000)
   )), con)
   t0 <- Sys.time()
-  lines <- readLines(con, warn = FALSE)
+  lines <- tryCatch(readLines(con, warn = FALSE), error = function(e) "error")
   seconds <- as.numeric(Sys.time() - t0, units = "secs")
-  # The first response, then the server closes the connection.
+  # The whole first response, then a clean close (no reset).
   expect_lt(seconds, r_wait + 5)
   expect_equal(sum(grepl("^HTTP/1\\.1 ", lines)), 1)
   expect_match(lines[1], "200", fixed = TRUE)
-  expect_true(any(grepl("<svg", lines, fixed = TRUE)))
+  expect_true(any(grepl("</svg>", lines, fixed = TRUE)))
+  expect_equal(sum(grepl("^connection:", lines, ignore.case = TRUE)), 1)
   expect_true(any(grepl("^connection: close", lines, ignore.case = TRUE)))
+})
+
+test_that("a response does not leak a Connection header into the next one", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  tok <- "abc123"
+  hgd(token = tok, silent = TRUE)
+  on.exit(dev.off())
+  port <- hgd_details()$port
+  host <- sprintf("Host: 127.0.0.1:%d", port)
+  con <- raw_connect(port, timeout = 10)
+  on.exit(close(con), add = TRUE, after = FALSE)
+  auth <- paste0("X-HTTPGD-TOKEN: ", tok)
+  writeBin(charToRaw(raw_request("/state", c(host, auth))), con)
+  first <- http_read_response(con)
+  expect_match(first$status, "200", fixed = TRUE)
+  writeBin(charToRaw(raw_request("/state", host)), con)
+  second <- http_read_response(con)
+  expect_match(second$status, "401", fixed = TRUE)
+  conn <- grepl("^connection:", second$headers, ignore.case = TRUE)
+  expect_equal(sum(conn), 1)
 })

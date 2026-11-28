@@ -212,3 +212,29 @@ with_busy_client <- function(body, busy) {
 }
 
 state_upid <- function(json) jsonlite::fromJSON(json)$upid
+
+# Reads one HTTP response from `con` by its Content-Length (bytewise:
+# readLines() buffers).
+http_read_response <- function(con) {
+  head <- raw()
+  end_of_head <- as.raw(c(13, 10, 13, 10))
+  while (length(head) < 4 || !identical(tail(head, 4), end_of_head)) {
+    byte <- readBin(con, "raw", 1)
+    if (length(byte) == 0) break
+    head <- c(head, byte)
+  }
+  lines <- strsplit(rawToChar(head), "\r\n", fixed = TRUE)[[1]]
+  len <- grep("^content-length:", lines, ignore.case = TRUE, value = TRUE)
+  len <- if (length(len)) as.integer(sub("^[^:]*:", "", len[1])) else 0L
+  body <- raw()
+  while (length(body) < len) {
+    part <- readBin(con, "raw", len - length(body))
+    if (length(part) == 0) break
+    body <- c(body, part)
+  }
+  body <- rawToChar(body)
+  list(
+    status = if (length(lines)) lines[1] else "", headers = lines[-1],
+    body = body
+  )
+}

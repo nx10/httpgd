@@ -3,6 +3,7 @@
 
 #define CROW_MAIN
 #include <R_ext/Print.h>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <compat/optional.hpp>
@@ -919,8 +920,14 @@ bool WebServer::defer(const crow::request& t_req, crow::response& t_res,
       });
   if (!queued)
   {
+    // The caller completes t_res now; nothing may touch it later.
+    pending->done = true;
     std::lock_guard<std::mutex> _(m_mtx_calls);
     m_pending.remove(pending);
+    if (m_pending.empty())
+    {
+      m_cv_calls.notify_all();
+    }
   }
   return queued;
 }
@@ -945,6 +952,15 @@ void WebServer::complete_pending(const std::shared_ptr<PendingResponse>& t_pendi
     }
   } guard{this, t_pending};
 
+  {
+    // An entry that is gone was completed already; its response may be in
+    // use for the next request or freed.
+    std::lock_guard<std::mutex> _(m_mtx_calls);
+    if (std::find(m_pending.begin(), m_pending.end(), t_pending) == m_pending.end())
+    {
+      return;
+    }
+  }
   if (t_pending->done)
   {
     return;

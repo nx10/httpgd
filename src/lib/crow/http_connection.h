@@ -204,14 +204,15 @@ namespace crow
                     // response_pending(). A completed response has run
                     // complete_request(), which resets the flag.
                     deferred_ = need_to_call_after_handlers_;
+                    // Upstream set a Keep-Alive header here, after the
+                    // response was written (prepare_buffers() emits it), so
+                    // it leaked into the next response on the connection.
                     if (deferred_)
                     {
                         close_connection_ = true;
                         add_keep_alive_ = false;
                         res.set_header("connection", "close");
                     }
-                    else if (add_keep_alive_)
-                        res.set_header("connection", "Keep-Alive");
                 }
                 else
                 {
@@ -244,7 +245,7 @@ namespace crow
                 deferred_ = false;
                 close_connection_ = false;
             }
-            CROW_LOG_INFO << "Response: " << this << ' ' << req_.raw_url << ' ' << res.code << ' ' << close_connection_;
+            CROW_LOG_INFO << "Response: " << this << ' ' << req_.raw_url << ' ' << res.code << ' ' << (close_connection_ || deferred);
             res.is_alive_helper_ = nullptr;
 
             if (need_to_call_after_handlers_)
@@ -289,6 +290,11 @@ namespace crow
 
             prepare_buffers();
 
+            if (deferred)
+            {
+                write_deferred();
+                return;
+            }
             if (res.is_static_type())
             {
                 do_write_static();
@@ -297,10 +303,42 @@ namespace crow
             {
                 do_write_general();
             }
-            if (deferred)
+        }
+
+        /// httpgd patch: a deferred response is written asynchronously under
+        /// the deadline, so a client that does not read can not block the IO
+        /// thread, and then closed by drain_and_close().
+        void write_deferred()
+        {
+            if (!adaptor_.is_open())
             {
-                drain_and_close();
+                return;
             }
+            if (res.is_static_type())
+            {
+                do_write_static();
+                drain_and_close();
+                return;
+            }
+            res_body_copy_.swap(res.body);
+            buffers_.emplace_back(res_body_copy_.data(), res_body_copy_.size());
+            start_deadline();
+            auto self = this->shared_from_this();
+            asio::async_write(
+              adaptor_.socket(), buffers_,
+              [self](const error_code& ec, std::size_t /*bytes_transferred*/) {
+                  self->res.clear();
+                  self->res_body_copy_.clear();
+                  self->buffers_.clear();
+                  self->parser_.clear();
+                  if (ec)
+                  {
+                      self->cancel_deadline_timer();
+                      self->adaptor_.close();
+                      return;
+                  }
+                  self->drain_and_close();
+              });
         }
 
         /// httpgd patch: after a deferred response, send FIN, then read and
