@@ -38,10 +38,6 @@
    asio's default `SO_REUSEADDR`, which on Windows lets a second server bind
    a port that is already in use. Other platforms keep `SO_REUSEADDR`.
 
-8. **app.h:568, 583, 589, 800** - Added `websockets_mutex_` guarding
-   `websockets_` in `stop()`, `add_websocket()` and `remove_websocket()`. The
-   list is modified on the IO threads while `stop()` runs on another thread.
-
 httpgd also builds Crow with `CROW_DISABLE_STATIC_DIR` (`src/Makevars*`), which
 removes the built-in `/static/<path>` route serving `static/` of the working
 directory.
