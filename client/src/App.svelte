@@ -54,6 +54,7 @@
         onConnectionChanged(connected) {
           connectionStore.setConnected(connected);
           if (!connected) {
+            clearTimeout(deviceInactiveTimer);
             uiStore.showOverlay("Connection lost.", {
               label: "Reconnect",
               callback: () => handleReconnect(),
@@ -184,7 +185,7 @@
         onclear={handleClear}
       />
       <PlotDisplay bind:imageRef={plotImage} />
-      {#if !connectionStore.deviceActive && !uiStore.sidebarVisible}
+      {#if connectionStore.showInactive && !uiStore.sidebarVisible}
         <!-- The sidebar banner is hidden with the sidebar. -->
         <div
           class="pointer-events-none absolute bottom-2 left-2 z-10 flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-xs font-medium text-amber-600 backdrop-blur-sm dark:text-amber-400"

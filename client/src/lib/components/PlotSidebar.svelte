@@ -36,7 +36,7 @@
     : 'translate-x-full'}"
   class:hidden={!uiStore.sidebarVisible}
 >
-  {#if !connectionStore.deviceActive}
+  {#if connectionStore.showInactive}
     <div
       class="m-2 mb-0 flex items-center justify-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-1.5 text-xs font-medium text-amber-600 dark:text-amber-400"
       role="status"

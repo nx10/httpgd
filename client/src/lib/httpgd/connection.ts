@@ -32,6 +32,7 @@ export class Connection {
 
   private mode = ConnectionMode.NONE;
   private lastState?: StateResponse;
+  private pollConnected = false;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private wsManager: WebSocketManager | null = null;
 
@@ -140,6 +141,7 @@ export class Connection {
   private startPolling(): void {
     this.stopPolling();
     this.mode = ConnectionMode.POLL;
+    this.pollConnected = false;
     this.pollTimer = setInterval(() => this.poll(), POLL_INTERVAL);
   }
 
@@ -153,6 +155,10 @@ export class Connection {
   private async poll(): Promise<void> {
     try {
       const state = await fetchState(this.host, this.token);
+      if (!this.pollConnected) {
+        this.pollConnected = true;
+        this.callbacks.onConnectionChanged(true);
+      }
       this.handleRemoteState(state);
     } catch {
       if (this.mode === ConnectionMode.POLL) {
