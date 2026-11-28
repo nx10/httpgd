@@ -1,0 +1,131 @@
+# Keeps one tracking issue (label cran-checks) in sync with the package's CRAN
+# check status. The logic lives in .github/scripts/cran-status.R; this workflow
+# only applies the resulting action with gh.
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only print the would-be issue update, write nothing
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - .github/workflows/cran-status.yaml
+      - .github/scripts/cran-status.R
+
+name: cran-status
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  # PR dry runs never write, so they don't queue behind live runs.
+  group: cran-status-${{ github.event_name == 'pull_request' && github.ref || 'live' }}
+  cancel-in-progress: false
+
+jobs:
+  cran-status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LABEL: cran-checks
+      DRY_RUN: ${{ (github.event_name == 'pull_request' || inputs.dry_run) && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - name: Compute desired issue state
+        run: |
+          out="$RUNNER_TEMP/cran-status"
+          number=$(gh issue list --label "$LABEL" --state open --limit 20 --json number,title \
+            --jq '[.[] | select(.title | startswith("CRAN check status:"))][0].number // empty')
+          prev=""
+          if [ -n "$number" ]; then
+            prev="$RUNNER_TEMP/previous-body.md"
+            gh issue view "$number" --json body --jq .body > "$prev"
+          fi
+          echo "Open tracking issue: ${number:-none}"
+          Rscript .github/scripts/cran-status.R "$out" $prev
+          {
+            echo "OUT=$out"
+            echo "NUMBER=$number"
+            echo "ACTION=$(cat "$out/action")"
+          } >> "$GITHUB_ENV"
+
+      - name: Job summary
+        run: |
+          {
+            echo "## cran-status: \`$ACTION\`$([ "$DRY_RUN" = true ] && echo ' (dry run, nothing written)')"
+            echo
+            echo "- Open tracking issue: ${NUMBER:+#}${NUMBER:-none}"
+            echo "- Title: $(cat "$OUT/title")"
+            if [ -f "$OUT/comment.md" ]; then
+              echo
+              echo "### Comment"
+              echo
+              cat "$OUT/comment.md"
+            fi
+            if [ -f "$OUT/body.md" ] && [ "$ACTION" != none ]; then
+              echo
+              echo "### Issue body"
+              echo
+              cat "$OUT/body.md"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply to GitHub
+        if: env.DRY_RUN != 'true'
+        run: |
+          title=$(cat "$OUT/title")
+
+          # Pinning may not be permitted for GITHUB_TOKEN; never fail on it.
+          pin() {
+            local id
+            id=$(gh issue view "$2" --json id --jq .id)
+            if gh api graphql -f id="$id" \
+              -f query="mutation(\$id: ID!) { $1(input: {issueId: \$id}) { issue { number } } }" > /dev/null; then
+              echo "$1 #$2: done"
+            else
+              echo "::warning::$1 #$2 failed, continuing"
+            fi
+          }
+
+          case "$ACTION" in
+            skip | none)
+              echo "Nothing to do ($ACTION)"
+              ;;
+            create)
+              if ! gh label list --search "$LABEL" --json name --jq '.[].name' | grep -qx "$LABEL"; then
+                gh label create "$LABEL" --color B60205 --description "CRAN check status tracking"
+              fi
+              url=$(gh issue create --title "$title" --label "$LABEL" --body-file "$OUT/body.md")
+              echo "Created $url"
+              pin pinIssue "${url##*/}"
+              ;;
+            update)
+              gh issue edit "$NUMBER" --body-file "$OUT/body.md"
+              ;;
+            comment)
+              gh issue edit "$NUMBER" --body-file "$OUT/body.md"
+              gh issue comment "$NUMBER" --body-file "$OUT/comment.md"
+              ;;
+            close)
+              gh issue edit "$NUMBER" --body-file "$OUT/body.md"
+              gh issue comment "$NUMBER" --body-file "$OUT/comment.md"
+              pin unpinIssue "$NUMBER"
+              gh issue close "$NUMBER"
+              ;;
+            *)
+              echo "::error::Unknown action '$ACTION'"
+              exit 1
+              ;;
+          esac
