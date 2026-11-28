@@ -16,6 +16,7 @@ enum ConnectionMode {
 }
 
 export interface ConnectionCallbacks {
+  onInfoChanged: (info: InfoResponse) => void;
   onPlotsChanged: (plots: PlotsResponse) => void;
   onConnectionChanged: (connected: boolean) => void;
   onDeviceActiveChanged: (active: boolean) => void;
@@ -53,6 +54,8 @@ export class Connection {
   async connect(): Promise<void> {
     try {
       this.info = await fetchInfo(this.host, this.token);
+      // Before plots, so their URLs carry the server id.
+      this.callbacks.onInfoChanged(this.info);
       await this.updateRenderers();
       await this.updatePlots();
     } catch {

@@ -48,7 +48,7 @@
         zoom: Math.max(parseInt(inputZoom) / 100, 0.01),
       },
       plotsStore.token,
-      plotsStore.upid,
+      plotsStore.cacheKey(),
     );
   });
 
@@ -72,7 +72,7 @@
         download: `plot_${plotId}${renderer.ext}`,
       },
       plotsStore.token,
-      plotsStore.upid,
+      plotsStore.cacheKey(),
     );
     downloadURL(url);
   }
@@ -92,7 +92,7 @@
         renderer: renderer.id,
       },
       plotsStore.token,
-      plotsStore.upid,
+      plotsStore.cacheKey(),
     );
     downloadURL(url, undefined, true);
   }

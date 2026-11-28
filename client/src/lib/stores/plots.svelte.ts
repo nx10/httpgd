@@ -11,6 +11,11 @@ class PlotsStore {
   page = $state(1);
   zoom = $state(SCALE_DEFAULT);
   title = $state("httpgd");
+  // Plot ids and upids restart with every device, so plot URLs include the
+  // server instance id to stay unique across restarts on the same port.
+  serverId = $state("");
+  // upid each plot had when it was last the newest plot.
+  private thumbUpids = $state.raw<Record<PlotId, string>>({});
 
   host = "";
   token?: string;
@@ -37,13 +42,42 @@ class PlotsStore {
     this.token = token;
   }
 
+  setServerId(id: string) {
+    if (id === this.serverId) return;
+    this.serverId = id;
+    this.thumbUpids = {};
+  }
+
   updatePlots(data: PlotsResponse) {
+    const upid = data.state.upid.toString();
+    // Only the newest plot can change. unigd draws on the last page, which is
+    // an older plot again once the newest is removed, so each plot keeps the
+    // upid from when it was last newest rather than a bare URL.
+    const next: Record<PlotId, string> = {};
+    for (const p of data.plots) next[p.id] = this.thumbUpids[p.id] ?? upid;
+    const newest = data.plots.at(-1);
+    if (newest) next[newest.id] = upid;
+    this.thumbUpids = next;
+
     this.plots = data.plots;
-    this.upid = data.state.upid.toString();
+    this.upid = upid;
     this.page = data.plots.length;
     if (data.state.title !== undefined) {
       this.title = data.state.title;
     }
+  }
+
+  cacheKey(upid: string = this.upid): string {
+    return this.serverId ? `${this.serverId}-${upid}` : upid;
+  }
+
+  getThumbnailUrl(plotId: PlotId): string {
+    return getPlotUrl(
+      this.host,
+      { id: plotId },
+      this.token,
+      this.cacheKey(this.thumbUpids[plotId] ?? this.upid),
+    );
   }
 
   getPlotImageUrl(
@@ -57,7 +91,7 @@ class PlotsStore {
       this.host,
       { id, width, height, zoom: this.zoom },
       this.token,
-      this.upid,
+      this.cacheKey(),
     );
   }
 

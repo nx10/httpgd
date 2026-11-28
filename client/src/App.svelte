@@ -43,6 +43,11 @@
       params.token,
       params.allowWebsockets,
       {
+        onInfoChanged(info) {
+          connectionStore.setInfo(info);
+          plotsStore.setServerId(info.id);
+          console.log("Connected to " + info.version);
+        },
         onPlotsChanged(plots) {
           plotsStore.updatePlots(plots);
         },
@@ -77,12 +82,7 @@
       },
     );
 
-    connection.connect().then(() => {
-      if (connection.info) {
-        connectionStore.setInfo(connection.info);
-        console.log("Connected to " + connection.info.version);
-      }
-    });
+    connection.connect();
 
     return () => {
       connection.disconnect();
@@ -93,9 +93,6 @@
   async function handleReconnect() {
     uiStore.showOverlay("Reconnecting\u2026");
     await connection.reconnect();
-    if (connection.info) {
-      connectionStore.setInfo(connection.info);
-    }
   }
 
   async function handleDownloadSVG() {
