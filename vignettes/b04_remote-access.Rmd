@@ -166,3 +166,16 @@ hgd_url(ws = 0)
 ```
 
 `websockets=0` works as well.
+
+## Fonts
+
+Plots name their fonts but do not contain them, so the browser draws text with its own font of that name. When R runs on another machine, the browser may not have the font and uses a fallback, so text looks different and may not fit its space. The `web_fonts` argument of `hgd()` adds fonts to the plots, and takes the same values as in `unigd::ugd()`. The viewer shows plots as images, and browsers do not load fonts from URLs for images, so the fonts must be embedded. With `repositories = NULL`, `systemfonts::fonts_as_import()` embeds fonts as R finds them, here the regular and bold faces of the family that R uses for `"sans"`:
+
+```R
+sans <- systemfonts::font_info("sans")$family
+hgd(web_fonts = systemfonts::fonts_as_import(
+  c(sans, sans), weight = c("normal", "bold"), repositories = NULL
+))
+```
+
+This makes every plot larger by about the size of the font files (a third more, as they are base64 encoded), so it suits connections that are fast enough for that. Fonts from URLs, such as Google Fonts, apply to plots that are opened as documents or inlined into a page, for example an SVG downloaded from the viewer, but not to the viewer itself. Alternatively, install the fonts that the plots use (see `systemfonts::font_info("sans")`) on the computer that runs the browser.

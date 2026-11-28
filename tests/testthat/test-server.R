@@ -70,6 +70,44 @@ test_that("Plot identical", {
   expect_equal(httr::content(res, as = "text"), uplt)
 })
 
+test_that("Served SVGs import web_fonts first, escaped", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  url <- "https://fonts.example.com/a.css?\"x\"]]>"
+  hgd(token = FALSE, silent = TRUE, web_fonts = url)
+  plot.new()
+  text(0.5, 0.5, "a")
+  # stored size, and a new size (replayed)
+  res <- list(
+    fetch_get(hgd_url("plot")),
+    fetch_get(hgd_url("plot", width = 300, height = 200))
+  )
+  dev.off()
+  for (r in res) {
+    expect_equal(httr::status_code(r), 200)
+    x <- xml2::read_xml(httr::content(r, as = "text", encoding = "UTF-8"))
+    style <- xml2::xml_text(xml2::xml_find_first(x, "//d1:style"))
+    lines <- trimws(strsplit(style, "\n")[[1]])
+    lines <- lines[nzchar(lines)]
+    expect_equal(
+      lines[1],
+      "@import url(\"https://fonts.example.com/a.css?\\\"x\\\"]]>\");"
+    )
+    expect_match(lines[2], "^[.]httpgd line,")
+  }
+})
+
+test_that("Served SVGs have no web fonts by default", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  hgd(token = FALSE, silent = TRUE)
+  plot.new()
+  res <- fetch_get(hgd_url("plot"))
+  dev.off()
+  svg <- httr::content(res, as = "text", encoding = "UTF-8")
+  expect_no_match(svg, "@import")
+})
+
 test_that("Renderer info identical", {
   skip_on_cran()
   skip_if_no_server_deps()
