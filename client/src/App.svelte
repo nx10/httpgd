@@ -19,8 +19,12 @@
   import { downloadImgSVG, downloadImgPNG, copyPNG } from "$lib/utils/export";
   import { toggleMode } from "mode-watcher";
 
+  // Short inactive spells (ggsave(), png() + dev.off()) should not flicker.
+  const INACTIVE_DELAY = 1000;
+
   let plotImage: HTMLImageElement | null = $state(null);
   let connection: Connection;
+  let deviceInactiveTimer: ReturnType<typeof setTimeout> | undefined;
 
   $effect(() => {
     document.title = plotsStore.title;
@@ -54,7 +58,15 @@
           }
         },
         onDeviceActiveChanged(active) {
-          connectionStore.setDeviceActive(active);
+          clearTimeout(deviceInactiveTimer);
+          if (active) {
+            connectionStore.setDeviceActive(true);
+          } else {
+            deviceInactiveTimer = setTimeout(
+              () => connectionStore.setDeviceActive(false),
+              INACTIVE_DELAY,
+            );
+          }
         },
         onRenderersChanged(renderers) {
           connectionStore.setRenderers(renderers);
@@ -74,6 +86,7 @@
 
     return () => {
       connection.disconnect();
+      clearTimeout(deviceInactiveTimer);
     };
   });
 
@@ -174,6 +187,16 @@
         onclear={handleClear}
       />
       <PlotDisplay bind:imageRef={plotImage} />
+      {#if !connectionStore.deviceActive && !uiStore.sidebarVisible}
+        <!-- The sidebar banner is hidden with the sidebar. -->
+        <div
+          class="pointer-events-none absolute bottom-2 left-2 z-10 flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-xs font-medium text-amber-600 backdrop-blur-sm dark:text-amber-400"
+          role="status"
+        >
+          <span class="h-2 w-2 shrink-0 rounded-full bg-amber-500"></span>
+          Device inactive
+        </div>
+      {/if}
     </div>
 
     <PlotSidebar />
