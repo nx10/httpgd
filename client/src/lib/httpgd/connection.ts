@@ -6,8 +6,15 @@ import type {
 } from "./types";
 import { fetchState, fetchPlots, fetchRenderers, fetchInfo } from "./api";
 import { WebSocketManager } from "./websocket";
+import { wsUrl } from "./url";
 
 const POLL_INTERVAL = 500;
+const POLL_RETRY_INTERVAL = 2000;
+// Consecutive WebSocket failures before falling back to polling, if plain
+// HTTP still works (e.g. a proxy that does not forward WebSockets).
+const WS_FALLBACK_FAILURES = 3;
+// After falling back to polling, try the WebSocket again this often.
+const WS_RETRY_INTERVAL = 5 * 60 * 1000;
 
 enum ConnectionMode {
   NONE,
@@ -25,42 +32,54 @@ export interface ConnectionCallbacks {
 }
 
 export class Connection {
-  private host: string;
+  private bases: string[];
   private token?: string;
   private allowWebsockets: boolean;
   private callbacks: ConnectionCallbacks;
 
   private mode = ConnectionMode.NONE;
+  // Bumped on disconnect; async results of an older session are dropped.
+  private generation = 0;
+  private connected?: boolean;
+  private baseResolved = false;
   private lastState?: StateResponse;
-  private pollConnected = false;
-  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  // Counts handled states, to drop a fetched state that a newer one overtook.
+  private stateSeq = 0;
+  private wsRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private wsManager: WebSocketManager | null = null;
+  private probing = false;
   private refresh: Promise<void> | null = null;
+  private infoPending = false;
   private plotsPending = false;
-  private plotsSeq = 0;
-  private plotsApplied = 0;
 
+  // API base URL in use (ends in "/").
+  base: string;
   info?: InfoResponse;
   renderers: RendererResponse[] = [];
   plots?: PlotsResponse;
 
   constructor(
-    host: string,
+    bases: string[],
     token: string | undefined,
     allowWebsockets: boolean,
     callbacks: ConnectionCallbacks,
   ) {
-    this.host = host;
+    this.bases = bases;
+    this.base = bases[0];
     this.token = token;
     this.allowWebsockets = allowWebsockets;
     this.callbacks = callbacks;
   }
 
   async connect(): Promise<void> {
+    const gen = this.generation;
     // Report the first state of a (possibly new) server unconditionally.
     this.lastState = undefined;
-    if (this.refresh) await this.refresh;
+    this.connected = undefined;
+    this.baseResolved = false;
     await this.refreshAll();
+    if (gen !== this.generation) return;
 
     if (this.allowWebsockets) {
       this.startWebSocket();
@@ -70,75 +89,19 @@ export class Connection {
   }
 
   disconnect(): void {
+    this.generation++;
     this.stopPolling();
+    if (this.wsRetryTimer) clearTimeout(this.wsRetryTimer);
+    this.wsRetryTimer = null;
     this.wsManager?.disconnect();
     this.wsManager = null;
     this.mode = ConnectionMode.NONE;
-  }
-
-  // Info before renderers and plots, so plot URLs carry the server id. Only
-  // one chain runs at a time; plot requests meanwhile join its last fetch.
-  private refreshAll(): Promise<void> {
-    if (!this.refresh) {
-      this.refresh = (async () => {
-        try {
-          if (!(await this.updateInfo())) return;
-          await this.updateRenderers();
-          do {
-            this.plotsPending = false;
-            await this.updatePlots();
-          } while (this.plotsPending);
-        } finally {
-          this.refresh = null;
-        }
-      })();
-    }
-    return this.refresh;
-  }
-
-  private requestPlots(): void {
-    if (this.refresh) {
-      this.plotsPending = true;
-    } else {
-      this.updatePlots();
-    }
-  }
-
-  private async updateInfo(): Promise<boolean> {
-    try {
-      this.info = await fetchInfo(this.host, this.token);
-      this.callbacks.onInfoChanged(this.info);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  private async updateRenderers(): Promise<void> {
-    try {
-      this.renderers = await fetchRenderers(this.host, this.token);
-      this.callbacks.onRenderersChanged(this.renderers);
-    } catch {
-      // ignore fetch errors
-    }
-  }
-
-  async updatePlots(): Promise<void> {
-    const seq = ++this.plotsSeq;
-    try {
-      const plots = await fetchPlots(this.host, this.token);
-      // Drop a response that a newer one already overtook.
-      if (seq <= this.plotsApplied) return;
-      this.plotsApplied = seq;
-      this.plots = plots;
-      this.callbacks.onPlotsChanged(plots);
-    } catch {
-      // ignore fetch errors
-    }
-  }
-
-  getUpid(): string {
-    return this.plots?.state.upid.toString() ?? "0";
+    // The old session's chain and probe end on their own; their results are
+    // dropped by the generation checks.
+    this.refresh = null;
+    this.infoPending = false;
+    this.plotsPending = false;
+    this.probing = false;
   }
 
   async reconnect(): Promise<void> {
@@ -146,68 +109,231 @@ export class Connection {
     await this.connect();
   }
 
+  getUpid(): string {
+    return this.plots?.state.upid.toString() ?? "0";
+  }
+
+  private setConnected(connected: boolean): void {
+    if (this.connected === connected) return;
+    this.connected = connected;
+    if (!connected) this.lastState = undefined;
+    this.callbacks.onConnectionChanged(connected);
+  }
+
+  // Info before renderers and plots, so plot URLs carry the server id. Only
+  // one chain runs at a time; requests meanwhile are folded into it.
+  private refreshAll(): Promise<void> {
+    this.infoPending = true;
+    return this.runRefresh();
+  }
+
+  private requestPlots(): void {
+    this.plotsPending = true;
+    this.runRefresh();
+  }
+
+  private runRefresh(): Promise<void> {
+    if (!this.refresh) {
+      const gen = this.generation;
+      this.refresh = (async () => {
+        await Promise.resolve(); // this.refresh is set before the body runs
+        try {
+          while (
+            gen === this.generation &&
+            (this.infoPending || this.plotsPending)
+          ) {
+            if (this.infoPending) {
+              this.infoPending = false;
+              if (!(await this.updateInfo(gen))) {
+                if (gen === this.generation) this.plotsPending = false;
+                return;
+              }
+              await this.updateRenderers(gen);
+              this.plotsPending = true;
+            }
+            if (this.plotsPending) {
+              this.plotsPending = false;
+              await this.updatePlots(gen);
+            }
+          }
+        } finally {
+          if (gen === this.generation) this.refresh = null;
+        }
+      })();
+    }
+    return this.refresh;
+  }
+
+  // Until one answers, every candidate base is tried (the page location
+  // first, then an explicit `hgd=` server).
+  private async updateInfo(gen: number): Promise<boolean> {
+    const candidates = this.baseResolved ? [this.base] : this.bases;
+    for (const base of candidates) {
+      try {
+        const info = await fetchInfo(base, this.token);
+        if (gen !== this.generation) return false;
+        this.base = base;
+        this.baseResolved = true;
+        this.info = info;
+        this.callbacks.onInfoChanged(info);
+        return true;
+      } catch {
+        // try the next candidate
+      }
+    }
+    return false;
+  }
+
+  private async updateRenderers(gen: number): Promise<void> {
+    try {
+      const renderers = await fetchRenderers(this.base, this.token);
+      if (gen !== this.generation) return;
+      this.renderers = renderers;
+      this.callbacks.onRenderersChanged(this.renderers);
+    } catch {
+      // ignore fetch errors
+    }
+  }
+
+  private async updatePlots(gen: number): Promise<void> {
+    try {
+      const plots = await fetchPlots(this.base, this.token);
+      if (gen !== this.generation) return;
+      this.plots = plots;
+      this.callbacks.onPlotsChanged(this.plots);
+    } catch {
+      // ignore fetch errors
+    }
+  }
+
+  private async fetchStateOnce(gen: number): Promise<void> {
+    const seq = this.stateSeq;
+    try {
+      const state = await fetchState(this.base, this.token);
+      if (gen === this.generation && seq === this.stateSeq) {
+        this.handleRemoteState(state);
+      }
+    } catch {
+      // the next state message or poll catches up
+    }
+  }
+
   private startWebSocket(): void {
     this.stopPolling();
     this.mode = ConnectionMode.WEBSOCKET;
+    const gen = this.generation;
 
-    this.wsManager = new WebSocketManager(
-      this.host,
-      this.token,
-      (state) => this.handleRemoteState(state),
-      (connected) => {
-        if (connected) {
-          this.callbacks.onConnectionChanged(true);
-          // Refresh on reconnect, retrying info if it failed before.
-          if (!this.info) {
-            this.refreshAll();
-          } else {
-            this.updateRenderers();
-            this.requestPlots();
-          }
+    const manager = new WebSocketManager(
+      () => {
+        const url = new URL(wsUrl(this.base));
+        if (this.token) url.searchParams.set("token", this.token);
+        return url.toString();
+      },
+      (state) => {
+        if (gen === this.generation) this.handleRemoteState(state);
+      },
+      (open) => {
+        if (gen !== this.generation) return;
+        if (open) {
+          this.setConnected(true);
+          // Catch up on anything missed while disconnected (plots, and info
+          // on a new server id).
+          if (!this.info) this.refreshAll();
+          this.fetchStateOnce(gen);
         } else {
-          this.callbacks.onConnectionChanged(false);
-          this.wsManager?.disconnect();
-          this.wsManager = null;
-          this.stopPolling();
-          this.mode = ConnectionMode.NONE;
+          this.onWebSocketFailure(gen, manager);
         }
       },
     );
-    this.wsManager.connect();
+    this.wsManager = manager;
+    manager.connect();
+  }
+
+  // Probe plain HTTP on every WebSocket failure. If it answers, the server
+  // is up and only the socket failed (e.g. a proxy that refuses WebSockets):
+  // stay connected, keep the view current and fall back to polling after
+  // repeated failures. Otherwise report the connection lost.
+  private async onWebSocketFailure(
+    gen: number,
+    manager: WebSocketManager,
+  ): Promise<void> {
+    if (!this.baseResolved) this.refreshAll();
+    if (this.probing) return;
+    this.probing = true;
+    const seq = this.stateSeq;
+    let state: StateResponse | undefined;
+    try {
+      state = await fetchState(this.base, this.token);
+    } catch {
+      state = undefined;
+    }
+    if (gen !== this.generation) return;
+    this.probing = false;
+    // The socket may have reconnected meanwhile.
+    if (this.wsManager !== manager || manager.open) return;
+    if (!state) {
+      this.setConnected(false);
+      return;
+    }
+    this.setConnected(true);
+    if (seq === this.stateSeq) this.handleRemoteState(state);
+    if (manager.failures >= WS_FALLBACK_FAILURES) this.fallBackToPolling();
+  }
+
+  private fallBackToPolling(): void {
+    console.warn("httpgd: WebSocket unavailable, falling back to polling.");
+    this.wsManager?.disconnect();
+    this.wsManager = null;
+    this.startPolling();
+    const gen = this.generation;
+    this.wsRetryTimer = setTimeout(() => {
+      this.wsRetryTimer = null;
+      if (gen === this.generation && this.mode === ConnectionMode.POLL) {
+        this.startWebSocket();
+      }
+    }, WS_RETRY_INTERVAL);
   }
 
   private startPolling(): void {
     this.stopPolling();
     this.mode = ConnectionMode.POLL;
-    this.pollConnected = false;
-    this.pollTimer = setInterval(() => this.poll(), POLL_INTERVAL);
+    this.schedulePoll(0);
   }
 
   private stopPolling(): void {
     if (this.pollTimer) {
-      clearInterval(this.pollTimer);
+      clearTimeout(this.pollTimer);
       this.pollTimer = null;
     }
   }
 
-  private async poll(): Promise<void> {
+  // Each poll is scheduled after the previous one finished, so slow
+  // responses cannot pile up or apply out of order.
+  private schedulePoll(delay: number): void {
+    const gen = this.generation;
+    this.pollTimer = setTimeout(() => this.poll(gen), delay);
+  }
+
+  private async poll(gen: number): Promise<void> {
+    this.pollTimer = null;
+    let state: StateResponse;
     try {
-      const state = await fetchState(this.host, this.token);
-      if (!this.pollConnected) {
-        this.pollConnected = true;
-        this.callbacks.onConnectionChanged(true);
-      }
-      this.handleRemoteState(state);
+      state = await fetchState(this.base, this.token);
     } catch {
-      if (this.mode === ConnectionMode.POLL) {
-        this.callbacks.onConnectionChanged(false);
-        this.stopPolling();
-        this.mode = ConnectionMode.NONE;
-      }
+      if (gen !== this.generation || this.mode !== ConnectionMode.POLL) return;
+      this.setConnected(false);
+      if (!this.baseResolved) this.refreshAll();
+      this.schedulePoll(POLL_RETRY_INTERVAL);
+      return;
     }
+    if (gen !== this.generation || this.mode !== ConnectionMode.POLL) return;
+    this.setConnected(true);
+    this.handleRemoteState(state);
+    this.schedulePoll(POLL_INTERVAL);
   }
 
   private handleRemoteState(state: StateResponse): void {
+    this.stateSeq++;
     const old = this.lastState;
     this.lastState = state;
 

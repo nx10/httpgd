@@ -16,12 +16,12 @@ Description: A graphics device for R that is accessible via network protocols.
     The device asynchronously serves graphics via 'HTTP' and 'WebSockets'.
 License: GPL (>= 2)
 Depends:
-    R (>= 4.2.0)
+    R (>= 4.3.0)
 Imports: 
     unigd (>= 0.2.0.9000)
 LinkingTo:
     unigd (>= 0.2.0.9000),
-    cpp11 (>= 0.2.4),
+    cpp11 (>= 0.5.4),
     AsioHeaders (>= 1.28.2)
 Suggests:
     testthat,

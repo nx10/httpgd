@@ -40,7 +40,7 @@
     const plotId = plotsStore.currentPlotId;
     if (!plotId || !validWidth || !validHeight || !validZoom) return null;
     return getPlotUrl(
-      plotsStore.host,
+      plotsStore.base,
       {
         id: plotId,
         width: Math.min(parseInt(inputWidth), MAX_SIZE),
@@ -62,7 +62,7 @@
     const renderer = getSelectedRenderer();
     if (!renderer) return;
     const url = getPlotUrl(
-      plotsStore.host,
+      plotsStore.base,
       {
         id: plotId,
         width: Math.min(parseInt(inputWidth), MAX_SIZE),
@@ -83,7 +83,7 @@
     const renderer = getSelectedRenderer();
     if (!renderer) return;
     const url = getPlotUrl(
-      plotsStore.host,
+      plotsStore.base,
       {
         id: plotId,
         width: Math.min(parseInt(inputWidth), MAX_SIZE),

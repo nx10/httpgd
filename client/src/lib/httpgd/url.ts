@@ -1,35 +1,78 @@
 export interface ConnectionParams {
-  host: string;
+  // Candidate API base URLs (ending in "/"), tried in order on connect.
+  // The page location comes first: a page served by httpgd (directly or
+  // through a proxy) always reaches its own server there. An explicit `hgd=`
+  // server is the fallback, for editors that load the page from elsewhere.
+  bases: string[];
   token?: string;
   allowWebsockets: boolean;
   sidebarHidden: boolean;
 }
 
-export function parseConnectionParams(): ConnectionParams {
-  const params = new URL(window.location.href).searchParams;
+function flag(params: URLSearchParams, names: string[], fallback: boolean) {
+  for (const name of names) {
+    const v = params.get(name);
+    if (v !== null) return !["0", "false"].includes(v.toLowerCase());
+  }
+  return fallback;
+}
+
+// Directory the client page was served from, so path-prefixed reverse
+// proxies (code-server /proxy/<port>/, JupyterHub, RStudio /p/<id>/) work.
+export function pageBase(href: string): string {
+  const url = new URL(".", href);
+  url.pathname = url.pathname.replace(/\/live\/$/, "/");
+  return url.href;
+}
+
+// Base URL from a `hgd=` value: host:port[/prefix] or a full http(s)/ws(s) URL.
+export function explicitBase(value: string, pageProtocol: string): string {
+  let v = value.trim();
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(v)?.[1].toLowerCase();
+  if (scheme === "ws" || scheme === "wss") {
+    v = v.replace(/^ws/i, "http");
+  } else if (!scheme) {
+    v = `${pageProtocol === "https:" ? "https" : "http"}://${v}`;
+  }
+  const url = new URL(v);
+  url.pathname = url.pathname.replace(/\/live\/?$/, "/");
+  if (!url.pathname.endsWith("/")) url.pathname += "/";
+  url.search = "";
+  url.hash = "";
+  return url.href;
+}
+
+export function parseConnectionParams(
+  href: string = window.location.href,
+): ConnectionParams {
+  const page = new URL(href);
+  const params = page.searchParams;
+  const bases: string[] = [];
+  if (page.protocol === "http:" || page.protocol === "https:") {
+    bases.push(pageBase(href));
+  }
+  const explicit = params.get("hgd") || params.get("host");
+  if (explicit) {
+    try {
+      const base = explicitBase(explicit, page.protocol);
+      if (!bases.includes(base)) bases.push(base);
+    } catch {
+      // invalid value: ignore
+    }
+  }
+  if (bases.length === 0) bases.push(pageBase(href));
   return {
-    host: params.get("hgd") || params.get("host") || window.location.host,
+    bases,
     token: params.get("token") || undefined,
-    allowWebsockets: params.has("ws") ? params.get("ws") !== "0" : true,
-    sidebarHidden: params.has("sidebar")
-      ? params.get("sidebar") === "0"
-      : false,
+    allowWebsockets: flag(params, ["ws", "websockets"], true),
+    sidebarHidden: !flag(params, ["sidebar", "history"], true),
   };
 }
 
-export function httpUrl(host: string): string {
-  const proto = window.location.protocol === "https:" ? "https" : "http";
-  // If host already contains protocol, use as-is
-  if (host.startsWith("http://") || host.startsWith("https://")) {
-    return host;
-  }
-  return `${proto}://${host}`;
+export function apiUrl(base: string, path: string): URL {
+  return new URL(path, base);
 }
 
-export function wsUrl(host: string): string {
-  const proto = window.location.protocol === "https:" ? "wss" : "ws";
-  if (host.startsWith("ws://") || host.startsWith("wss://")) {
-    return host;
-  }
-  return `${proto}://${host}`;
+export function wsUrl(base: string): string {
+  return base.replace(/^http/i, "ws");
 }
