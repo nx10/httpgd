@@ -28,6 +28,7 @@
 
   $effect(() => {
     src = plotUrl;
+    plotsStore.mainUrl = plotsStore.inline ? null : plotUrl;
   });
 
   // Inlined: page fonts apply, unlike in an image.

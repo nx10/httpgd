@@ -1,13 +1,12 @@
 import type { IdResponse, PlotsResponse, PlotId } from "$lib/httpgd/types";
 import { getPlotUrl } from "$lib/httpgd/api";
-import { throttle } from "$lib/utils/throttle";
 
 const SCALE_DEFAULT = 1.25;
 const SCALE_STEP = SCALE_DEFAULT / 12.0;
 const SCALE_MIN = 0.5;
-// While R draws, the server sends a new upid with every flush, and each one
-// renders the whole plot again. Updates within this window are folded.
-const UPDATE_THROTTLE = 250;
+// While R draws, every flush is a new upid; the newest thumbnail waits for
+// this long without one.
+const THUMB_SETTLE = 250;
 
 class PlotsStore {
   plots = $state<IdResponse[]>([]);
@@ -23,11 +22,9 @@ class PlotsStore {
   inline = $state(false);
   // upid each plot had when it was last the newest plot.
   private thumbUpids = $state.raw<Record<PlotId, string>>({});
-  private throttled = throttle(
-    (data: PlotsResponse) => this.applyPlots(data),
-    UPDATE_THROTTLE,
-    () => this.settleThumbs(),
-  );
+  private settleTimer: ReturnType<typeof setTimeout> | undefined;
+  // URL of the main image, when it is one (not inlined).
+  mainUrl = $state<string | null>(null);
 
   base = "";
   token?: string;
@@ -58,16 +55,9 @@ class PlotsStore {
     if (id === this.serverId) return;
     this.serverId = id;
     this.thumbUpids = {};
-    this.throttled.cancel();
   }
 
-  // The first update after a quiet window is shown at once, later ones in
-  // the window once it ends, with the latest state.
   updatePlots(data: PlotsResponse) {
-    this.throttled(data);
-  }
-
-  private applyPlots(data: PlotsResponse) {
     const upid = data.state.upid.toString();
     // A plot can only have changed if it was newest since the last update,
     // i.e. no plot after it survives; those take the current upid. The
@@ -85,6 +75,8 @@ class PlotsStore {
       next[p.id] = keep ? (this.thumbUpids[p.id] ?? upid) : upid;
     }
     this.thumbUpids = next;
+    clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => this.settleThumbs(), THUMB_SETTLE);
 
     this.plots = data.plots;
     this.upid = upid;
@@ -99,6 +91,16 @@ class PlotsStore {
     if (id !== undefined && this.thumbUpids[id] !== this.upid) {
       this.thumbUpids = { ...this.thumbUpids, [id]: this.upid };
     }
+  }
+
+  // The newest plot, when it is shown as an image, shares that image: the
+  // browser fetches and decodes it once for both.
+  thumbSharesMain(plotId: PlotId): boolean {
+    return (
+      this.mainUrl !== null &&
+      plotId === this.currentPlotId &&
+      plotId === this.plots.at(-1)?.id
+    );
   }
 
   cacheKey(upid: string = this.upid): string {
