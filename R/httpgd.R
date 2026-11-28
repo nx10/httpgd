@@ -289,8 +289,9 @@ resolve_endpoint <- function(endpoint) {
 #' Generate URLs to the plot viewer or to plot SVGs.
 #' This function will only work after starting a device with [hgd()].
 #'
-#' Note: If the included client is used set `websockets=0` or
-#' `sidebar=0` to turn off WebSocket or plot history sidebar.
+#' Note: If the included client is used, set `ws=0` (or `websockets=0`) to
+#' poll instead of using a WebSocket, or `sidebar=0` (or `history=0`) to hide
+#' the plot history sidebar.
 #'
 #' The client finds the server relative to the page it was loaded from, so it
 #' also works behind reverse proxies that serve it under a path prefix. See

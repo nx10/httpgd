@@ -6,6 +6,14 @@ export interface ConnectionParams {
   sidebarHidden: boolean;
 }
 
+function flag(params: URLSearchParams, names: string[], fallback: boolean) {
+  for (const name of names) {
+    const v = params.get(name);
+    if (v !== null) return !["0", "false"].includes(v.toLowerCase());
+  }
+  return fallback;
+}
+
 // Directory the client page was served from, so path-prefixed reverse
 // proxies (code-server /proxy/<port>/, JupyterHub, RStudio /p/<id>/) work.
 export function pageBase(href: string): string {
@@ -49,10 +57,8 @@ export function parseConnectionParams(
   return {
     bases,
     token: params.get("token") || undefined,
-    allowWebsockets: params.has("ws") ? params.get("ws") !== "0" : true,
-    sidebarHidden: params.has("sidebar")
-      ? params.get("sidebar") === "0"
-      : false,
+    allowWebsockets: flag(params, ["ws", "websockets"], true),
+    sidebarHidden: !flag(params, ["sidebar", "history"], true),
   };
 }
 
