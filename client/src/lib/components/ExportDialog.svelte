@@ -112,7 +112,9 @@
 </script>
 
 <Dialog.Root open={uiStore.exportDialogOpen} onOpenChange={handleOpenChange}>
-  <Dialog.Content class="flex max-h-[85vh] max-w-[85vw] flex-col">
+  <Dialog.Content
+    class="max-h-[85vh] max-w-[85vw] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(4rem,1fr)_auto] overflow-y-auto"
+  >
     <Dialog.Header>
       <Dialog.Title>Export Plot</Dialog.Title>
       {#if !hasPlot}
@@ -120,7 +122,7 @@
       {/if}
     </Dialog.Header>
 
-    <div class="flex flex-1 items-center justify-center overflow-hidden py-4">
+    <div class="flex min-h-0 items-center justify-center">
       {#if hasPlot && previewUrl}
         <img
           src={previewUrl}
@@ -133,7 +135,7 @@
     </div>
 
     <div class="flex flex-wrap items-center justify-between gap-4">
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <span class="text-sm text-muted-foreground">Size:</span>
         <input
           type="number"
@@ -177,7 +179,7 @@
         </p>
       {/if}
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <select
           bind:value={selectedFormat}
           disabled={!hasPlot}

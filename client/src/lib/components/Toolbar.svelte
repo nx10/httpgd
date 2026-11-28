@@ -49,6 +49,7 @@
           size="icon"
           class="h-8 w-8"
           onclick={() => plotsStore.prevPage()}
+          aria-label="Previous plot"
         >
           <ChevronLeft class="h-4 w-4" />
         </Button>
@@ -83,6 +84,7 @@
           size="icon"
           class="h-8 w-8"
           onclick={() => plotsStore.nextPage()}
+          aria-label="Next plot"
         >
           <ChevronRight class="h-4 w-4" />
         </Button>
@@ -103,6 +105,7 @@
           size="icon"
           class="h-8 w-8"
           onclick={() => plotsStore.zoomOut()}
+          aria-label="Zoom out"
         >
           <ZoomOut class="h-4 w-4" />
         </Button>
@@ -137,6 +140,7 @@
           size="icon"
           class="h-8 w-8"
           onclick={() => plotsStore.zoomIn()}
+          aria-label="Zoom in"
         >
           <ZoomIn class="h-4 w-4" />
         </Button>
@@ -157,6 +161,7 @@
           size="icon"
           class="h-8 w-8 hover:text-destructive"
           onclick={onremove}
+          aria-label="Delete plot"
         >
           <X class="h-4 w-4" />
         </Button>
@@ -169,7 +174,13 @@
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
-        <Button {...props} variant="ghost" size="icon" class="h-8 w-8">
+        <Button
+          {...props}
+          variant="ghost"
+          size="icon"
+          class="h-8 w-8"
+          aria-label="More actions"
+        >
           <EllipsisVertical class="h-4 w-4" />
         </Button>
       {/snippet}
