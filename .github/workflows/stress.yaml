@@ -3,9 +3,6 @@
 # randomness would make PR checks flaky to read. Linux runs build unigd and
 # httpgd with AddressSanitizer + UBSan and with ThreadSanitizer.
 on:
-  # TEMPORARY: validates the workflow on this PR; removed before merge.
-  pull_request:
-    paths: ['tests/stress/**', '.github/workflows/stress.yaml']
   schedule:
     - cron: '23 4 * * 1'
   workflow_dispatch:
