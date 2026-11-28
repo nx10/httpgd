@@ -14,7 +14,9 @@
       type="button"
       class="ml-2 opacity-50 hover:opacity-100"
       onclick={() => uiStore.dismissToast()}
-      aria-label="Dismiss">&times;</button
+      aria-label="Dismiss"
     >
+      &times;
+    </button>
   </div>
 {/if}

@@ -58,7 +58,7 @@
           />
         </div>
       {:else}
-        <p class="py-8 text-center text-xs text-muted-foreground opacity-50">
+        <p class="text-muted-foreground py-8 text-center text-xs opacity-50">
           No plots yet
         </p>
       {/each}
