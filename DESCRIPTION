@@ -15,6 +15,7 @@ Description: A graphics device for R that is accessible via network protocols.
     The included 'HTML/JavaScript' client (plot viewer) aims to provide a better overall user experience when dealing with R graphics.
     The device asynchronously serves graphics via 'HTTP' and 'WebSockets'.
 License: GPL (>= 2)
+SystemRequirements: C++20
 Depends:
     R (>= 4.3.0)
 Imports: 
