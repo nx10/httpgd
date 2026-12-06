@@ -17,7 +17,7 @@ URL as a parameter.
 This function will only work after starting a device with \code{\link[=hgd]{hgd()}}.
 }
 \examples{
-if (interactive()) {
+if (interactive() && !is.null(getOption("viewer"))) {
 hgd()
 hgd_view()
 hist(rnorm(100))

@@ -62,7 +62,7 @@
 #' x <- seq(0, 3 * pi, by = 0.1)
 #' plot(x, sin(x), type = "l")
 #'
-#' dev.off() # alternatively: hgd_close()
+#' dev.off()
 #' }
 hgd <-
   function(host = getOption("httpgd.host", "127.0.0.1"),
@@ -327,6 +327,8 @@ resolve_endpoint <- function(endpoint) {
 #' @examples
 #' if (interactive()) {
 #' hgd()
+#' plot(1:10)
+#' plot(rnorm(100))
 #' my_url <- hgd_url()
 #' hgd_url(0) # last plot
 #' hgd_url(1, renderer = "png") # first plot
@@ -415,7 +417,7 @@ hgd_browse <- function(..., which = dev.cur(), browser = getOption("browser")) {
 #' @export
 #'
 #' @examples
-#' if (interactive()) {
+#' if (interactive() && !is.null(getOption("viewer"))) {
 #' hgd()
 #' hgd_view()
 #' hist(rnorm(100))
@@ -442,8 +444,10 @@ hgd_view <- function() {
 #' @param which Which device (ID).
 #' @param all Should all running httpgd devices be closed.
 #'
-#' @return Number and name of the new active device (after the specified device
-#'   has been shut down).
+#' @return With `all = FALSE`, the number and name of the new active device
+#'   (as from [grDevices::dev.off()]), or invisible `NULL` if `which` is not a
+#'   unigd device. With `all = TRUE`, an invisible list with one such result
+#'   per closed device.
 #'
 #' @importFrom grDevices dev.cur
 #' @importFrom unigd ugd_close
@@ -519,7 +523,7 @@ files_changed <- function(snap1, snap2) {
 #' @export
 #'
 #' @examples
-#' if (interactive()) {
+#' \dontrun{
 #' # --- my_code.R ---
 #'
 #' plot(rnorm(100), col = "red")

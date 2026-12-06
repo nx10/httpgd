@@ -1,4 +1,4 @@
-# httpgd 3.0.0
+# httpgd (development version)
 
 ## Breaking changes
 

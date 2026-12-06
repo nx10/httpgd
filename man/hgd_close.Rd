@@ -12,8 +12,10 @@ hgd_close(which = dev.cur(), all = FALSE)
 \item{all}{Should all running httpgd devices be closed.}
 }
 \value{
-Number and name of the new active device (after the specified device
-has been shut down).
+With \code{all = FALSE}, the number and name of the new active device
+(as from \code{\link[grDevices:dev]{grDevices::dev.off()}}), or invisible \code{NULL} if \code{which} is not a
+unigd device. With \code{all = TRUE}, an invisible list with one such result
+per closed device.
 }
 \description{
 Closes device \code{which} if it is a unigd device, such as one opened by

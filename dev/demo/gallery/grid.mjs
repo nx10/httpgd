@@ -14,7 +14,8 @@ const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>'
 // grid-small.png (1x) and returns the browser version.
 export async function composeGrid(out, tiles) {
   const tile = { w: WIDTH / 2, h: HEIGHT / 2 };
-  const cols = tiles.length > 1 ? 2 : 1;
+  // one row of up to three
+  const cols = Math.min(tiles.length, 3);
   const html = `<!doctype html>
 <html><head><meta charset="utf-8"><style>
   * { margin: 0; box-sizing: border-box; }

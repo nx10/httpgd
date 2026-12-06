@@ -47,7 +47,7 @@ This function may be used to rapidly develop visualizations
 by replacing a workflow of reloading and executing code manually.
 }
 \examples{
-if (interactive()) {
+\dontrun{
 # --- my_code.R ---
 
 plot(rnorm(100), col = "red")

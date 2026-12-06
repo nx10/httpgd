@@ -204,7 +204,7 @@ unigd::ugd_clear()
 | Key     | Value                        | Default                                                 |
 | ------- | ---------------------------- | ------------------------------------------------------- |
 | `index` | Plot history index.          | (`index` or `id` is required.)                          |
-| `id`    | Static plot ID.              | `index` will be used.                                   |
+| `id`    | Static plot ID.              | (`index` or `id` is required.)                          |
 | `token` | [Security token](#security). | (The `X-HTTPGD-TOKEN` header can be set alternatively.) |
 
 `/remove` without `index` or `id`, or with one that matches no plot, returns 404. Both return the new [state](#get-state).
