@@ -30,10 +30,6 @@ class UiStore {
     this.exportDialogOpen = true;
   }
 
-  closeExportDialog() {
-    this.exportDialogOpen = false;
-  }
-
   showToast(message: string, type: "success" | "error" = "success") {
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.toast = { message, type };

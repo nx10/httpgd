@@ -5,6 +5,7 @@
   import { plotsStore } from "$lib/stores/plots.svelte";
   import { connectionStore } from "$lib/stores/connection.svelte";
   import { getPlotUrl } from "$lib/httpgd/api";
+  import type { RendererResponse } from "$lib/httpgd/types";
   import { downloadURL } from "$lib/utils/export";
 
   const MIN_SIZE = 1;
@@ -22,9 +23,9 @@
   const hasPlot = $derived(plotsStore.currentPlotId !== null);
 
   function getRenderersList() {
-    const r = connectionStore.renderers;
-    if (!Array.isArray(r)) return [];
-    return r.slice().sort((a, b) => a.name.localeCompare(b.name));
+    return connectionStore.renderers
+      .slice()
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   function validNum(s: string, min: number, max: number): boolean {
@@ -45,65 +46,37 @@
     validWidth && validHeight && validArea && validZoom && hasPlot,
   );
 
-  const previewUrl = $derived.by(() => {
-    const plotId = plotsStore.currentPlotId;
-    if (!plotId || !allValid) return null;
+  // Null while there is no plot or an input is invalid.
+  function exportUrl(
+    renderer?: RendererResponse,
+    download = false,
+  ): string | null {
+    const id = plotsStore.currentPlotId;
+    if (!id || !allValid) return null;
     return getPlotUrl(
       plotsStore.base,
       {
-        id: plotId,
-        width: Math.min(parseInt(inputWidth), MAX_SIZE),
-        height: Math.min(parseInt(inputHeight), MAX_SIZE),
-        zoom: Math.max(parseInt(inputZoom) / 100, 0.01),
+        id,
+        width: parseInt(inputWidth),
+        height: parseInt(inputHeight),
+        zoom: parseInt(inputZoom) / 100,
+        renderer: renderer?.id,
+        download:
+          download && renderer ? `plot_${id}${renderer.ext}` : undefined,
       },
       plotsStore.token,
       plotsStore.cacheKey(),
     );
-  });
-
-  function getSelectedRenderer() {
-    return connectionStore.renderers.find((r) => r.id === selectedFormat);
   }
 
-  function handleDownload() {
-    const plotId = plotsStore.currentPlotId;
-    if (!plotId || !allValid) return;
-    const renderer = getSelectedRenderer();
-    if (!renderer) return;
-    const url = getPlotUrl(
-      plotsStore.base,
-      {
-        id: plotId,
-        width: Math.min(parseInt(inputWidth), MAX_SIZE),
-        height: Math.min(parseInt(inputHeight), MAX_SIZE),
-        zoom: Math.max(parseInt(inputZoom) / 100, 0.01),
-        renderer: renderer.id,
-        download: `plot_${plotId}${renderer.ext}`,
-      },
-      plotsStore.token,
-      plotsStore.cacheKey(),
-    );
-    downloadURL(url);
-  }
+  const previewUrl = $derived(exportUrl());
 
-  function handleOpen() {
-    const plotId = plotsStore.currentPlotId;
-    if (!plotId || !allValid) return;
-    const renderer = getSelectedRenderer();
-    if (!renderer) return;
-    const url = getPlotUrl(
-      plotsStore.base,
-      {
-        id: plotId,
-        width: Math.min(parseInt(inputWidth), MAX_SIZE),
-        height: Math.min(parseInt(inputHeight), MAX_SIZE),
-        zoom: Math.max(parseInt(inputZoom) / 100, 0.01),
-        renderer: renderer.id,
-      },
-      plotsStore.token,
-      plotsStore.cacheKey(),
+  function handleExport(download: boolean) {
+    const renderer = connectionStore.renderers.find(
+      (r) => r.id === selectedFormat,
     );
-    downloadURL(url, undefined, true);
+    const url = renderer && exportUrl(renderer, download);
+    if (url) downloadURL(url, undefined, !download);
   }
 
   function handleOpenChange(open: boolean) {
@@ -201,10 +174,16 @@
             </option>
           {/each}
         </select>
-        <Button variant="secondary" onclick={handleOpen} disabled={!allValid}>
+        <Button
+          variant="secondary"
+          onclick={() => handleExport(false)}
+          disabled={!allValid}
+        >
           Open
         </Button>
-        <Button onclick={handleDownload} disabled={!allValid}>Download</Button>
+        <Button onclick={() => handleExport(true)} disabled={!allValid}>
+          Download
+        </Button>
       </div>
     </div>
   </Dialog.Content>
