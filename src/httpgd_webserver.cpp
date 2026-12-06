@@ -9,6 +9,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -78,9 +79,19 @@ std::optional<UNIGD_PLOT_ID> param_id(const char* t_param)
   {
     return std::nullopt;
   }
+  // Ids are unsigned: reject signs and values that would wrap around.
+  if (t_param[0] < '0' || t_param[0] > '9')
+  {
+    return std::nullopt;
+  }
   try
   {
-    return static_cast<UNIGD_PLOT_ID>(std::stoul(t_param));
+    const auto v = std::stoull(t_param);
+    if (v > std::numeric_limits<UNIGD_PLOT_ID>::max())
+    {
+      return std::nullopt;
+    }
+    return static_cast<UNIGD_PLOT_ID>(v);
   }
   catch (const std::logic_error&)
   {
@@ -142,7 +153,8 @@ inline std::optional<UNIGD_PLOT_ID> req_find_id(unigd_api_v1* api,
                                                 const crow::query_string& params)
 {
   const auto p_id = param_id(params.get("id"));
-  const auto p_index = param_id(params.get("index"));
+  // Indices are relative: -1 is the newest plot (hgd_url(0) uses it).
+  const auto p_index = param_int(params.get("index"));
   if (!p_id && !p_index)
   {
     return std::nullopt;
@@ -393,10 +405,13 @@ WebServer::WebServer(const HttpgdServerConfig& t_conf)
     return HTTPGD_CLIENT_INFO;
   };
 
-  unigd_renderer_info png;
-  const auto png_handle = m_api->renderers_find("png", &png);
-  m_auto_png = png_handle != nullptr;
-  m_api->renderers_find_destroy(png_handle);
+  if (ugd::api_revision >= 2)
+  {
+    unigd_renderer_info png;
+    const auto png_handle = m_api->renderers_find("png", &png);
+    m_auto_png = png_handle != nullptr;
+    m_api->renderers_find_destroy(png_handle);
+  }
 }
 
 bool WebServer::start()
@@ -1294,8 +1309,9 @@ void WebServer::device_close()
 
 void WebServer::broadcast_state(const unigd_device_state& t_state)
 {
-  const auto msg = state_json(t_state).dump();
+  // Build under the lock so concurrent changes are sent in order.
   std::lock_guard<std::mutex> _(m_mtx_update_subs);
+  const auto msg = state_json(t_state).dump();
   for (auto u : m_update_subs)
   {
     u->send_text(msg);

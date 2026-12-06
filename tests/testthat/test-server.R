@@ -261,6 +261,18 @@ test_that("Delete plot status", {
 
   expect_equal(httr::status_code(fetch_get(hgd_url("remove", index = 4))), 200)
   expect_equal(httr::status_code(fetch_get(hgd_url("remove", index = 99))), 404)
+  # Out-of-range ids must not wrap around to an existing plot.
+  d <- hgd_details()
+  base <- sprintf("http://%s:%s", d$host, d$port)
+  for (bad in c("4294967296", "-1", "x")) {
+    expect_equal(httr::status_code(fetch_get(paste0(base, "/remove?id=", bad))), 404)
+  }
+  for (bad in c("4294967296", "x")) {
+    expect_equal(httr::status_code(fetch_get(paste0(base, "/plot?index=", bad))), 404)
+  }
+  # -1 is the newest plot, as hgd_url(0) requests it.
+  expect_equal(httr::status_code(fetch_get(paste0(base, "/plot?index=-1"))), 200)
+  expect_equal(unigd::ugd_state()$hsize, 9)
 
   dev.off()
 })
