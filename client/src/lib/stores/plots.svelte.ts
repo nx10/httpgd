@@ -124,8 +124,11 @@ class PlotsStore {
     const [w, h] = this.viewSize;
     const [pw, ph] = this.viewPixels;
     if (w !== size[0] || h !== size[1]) this.viewSize = size;
-    if (pw !== pixels[0] || ph !== pixels[1]) this.viewPixels = pixels;
-    this.dpr = dpr;
+    if (pw !== pixels[0] || ph !== pixels[1]) {
+      this.viewPixels = pixels;
+      this.#requested = [pixels, ...this.#requested.slice(0, 7)];
+    }
+    if (this.dpr !== dpr) this.dpr = dpr;
   }
 
   // Renderer of shown plots. Inlined ones need SVG as portable SVG.
@@ -153,10 +156,32 @@ class PlotsStore {
     return this.getPlotImageUrl(this.shown(true));
   }
 
-  // The shown plot as SVG, for downloads: never "auto", so it is SVG.
+  // The shown plot as SVG, for downloads: never "auto", so it is SVG. In
+  // CSS pixels, as the view shows it.
   get svgUrl(): string | null {
-    return this.getPlotImageUrl({ renderer: "svg" });
+    const id = this.currentPlotId;
+    const [width, height] = this.viewSize;
+    if (!id || width === 0 || height === 0) return null;
+    return getPlotUrl(
+      this.base,
+      { id, width, height, zoom: this.zoom, renderer: "svg" },
+      this.token,
+      this.cacheKey(),
+    );
   }
+
+  // CSS size of a plot of w x h pixels. A plot at device pixels this view
+  // asked for (now, or before: the stored size while R is busy) is shown at
+  // 1/dpr, anything else (a stored size from R) at its own size.
+  cssSize(w: number, h: number): [number, number] {
+    const device = this.#requested.some(
+      ([pw, ph]) => Math.abs(w - pw) <= 1 && Math.abs(h - ph) <= 1,
+    );
+    return device ? [w / this.dpr, h / this.dpr] : [w, h];
+  }
+
+  // The last device pixel sizes of the view, newest first.
+  #requested: [number, number][] = [];
 
   // The newest plot's thumbnail, while that plot is shown as an image, shares
   // its URL: the browser fetches and decodes it once for both. It then shows

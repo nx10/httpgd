@@ -493,7 +493,7 @@ void WebServer::setup()
   auto& cors = m_app.get_middleware<crow::CORSHandler>();
   if (m_conf.cors)
   {
-    cors.global().origin("*").headers("X-HTTPGD-TOKEN", "*");
+    cors.global().origin("*").headers("X-HTTPGD-TOKEN", "*").expose("X-Httpgd-Renderer");
   }
   else
   {
@@ -902,7 +902,12 @@ const char* WebServer::auto_renderer(UNIGD_HANDLE t_handle, UNIGD_PLOT_ID t_id,
   // The device pixels of the render: the requested size, or the stored one.
   const double w = (t_width > 0 ? t_width : stats.width) * t_zoom;
   const double h = (t_height > 0 ? t_height : stats.height) * t_zoom;
-  return m_auto.choose(t_id, autorender::element_count(stats), w * h) ? "png" : svg;
+  // The choice is kept per requested size: views of other sizes (thumbnails,
+  // other windows) do not change it.
+  const autorender::Choices::Key key{t_id,
+                                     static_cast<int>(std::lround(t_width * t_zoom)),
+                                     static_cast<int>(std::lround(t_height * t_zoom))};
+  return m_auto.choose(key, autorender::element_count(stats), w * h) ? "png" : svg;
 }
 
 crow::response WebServer::remove_response(UNIGD_HANDLE t_handle,

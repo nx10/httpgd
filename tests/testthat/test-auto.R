@@ -70,7 +70,7 @@ test_that("the threshold grows with the device pixels", {
   expect_equal(fetch_auto(id = b, width = 500, height = 400)$renderer, "png")
 })
 
-test_that("auto keeps the last choice per plot within the hysteresis band", {
+test_that("auto keeps the last choice per plot and size", {
   skip_on_cran()
   skip_if_no_server_deps()
   skip_if_not(has_png_renderer())
@@ -80,12 +80,20 @@ test_that("auto keeps the last choice per plot within the hysteresis band", {
   a <- points_plot(3000)
   b <- points_plot(3000)
   big <- list(width = 1600, height = 1200)
+  # at the stored size, 500 x 400 for now
+  expect_equal(fetch_auto(id = a)$renderer, "png")
+  # other sizes do not change the choice at a size
   expect_equal(do.call(fetch_auto, c(list(id = a), big))$renderer, "svg")
   expect_equal(fetch_auto(id = a, width = 500, height = 400)$renderer, "png")
-  # same plot, same size as first: stays PNG
-  expect_equal(do.call(fetch_auto, c(list(id = a), big))$renderer, "png")
-  # a plot that was never PNG stays SVG there
-  expect_equal(do.call(fetch_auto, c(list(id = b), big))$renderer, "svg")
+  expect_equal(do.call(fetch_auto, c(list(id = a), big))$renderer, "svg")
+  # The stored size changes as the plot is rendered at other sizes; there a
+  # plot that was PNG stays PNG in the hysteresis band, one that was not
+  # stays SVG.
+  for (id in c(a, b)) {
+    fetch_get(do.call(hgd_url, c(list("plot", id = id, renderer = "svg"), big)))
+  }
+  expect_equal(fetch_auto(id = a)$renderer, "png")
+  expect_equal(fetch_auto(id = b)$renderer, "svg")
 })
 
 test_that("a plot R draws on switches to PNG once it is large", {

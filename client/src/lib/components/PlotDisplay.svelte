@@ -39,7 +39,6 @@
     let stale = false;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), R_TIMEOUT);
-    const dpr = plotsStore.dpr;
     loading = true;
     fetchPlot(url, ctrl.signal)
       // The last plot stays until the new one is parsed.
@@ -50,8 +49,9 @@
           const w = parseFloat(svg.getAttribute("width") ?? "");
           const h = parseFloat(svg.getAttribute("height") ?? "");
           if (w > 0 && h > 0) {
-            svg.style.width = `${w / dpr}px`;
-            svg.style.height = `${h / dpr}px`;
+            const [cw, ch] = untrack(() => plotsStore.cssSize(w, h));
+            svg.style.width = `${cw}px`;
+            svg.style.height = `${ch}px`;
           }
           host.replaceChildren(svg);
           setInlineImage(null);
@@ -159,10 +159,9 @@
   function onLoad(e: Event) {
     loading = false;
     const img = e.currentTarget as HTMLImageElement;
-    const dpr = plotsStore.dpr;
     imageSize =
       img.naturalWidth > 0 && img.naturalHeight > 0
-        ? [img.naturalWidth / dpr, img.naturalHeight / dpr]
+        ? plotsStore.cssSize(img.naturalWidth, img.naturalHeight)
         : null;
   }
 
