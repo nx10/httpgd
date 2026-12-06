@@ -1,4 +1,4 @@
-// Web IDEs (RStudio Server, JupyterLab): the server runs in the container,
+// Web IDEs (RStudio Server): the server runs in the container,
 // Chromium shows it at the tile size.
 
 import { spawn } from 'node:child_process';

@@ -1,6 +1,6 @@
 // Takes the editor screenshots and composes the gallery.
 //
-//   node shoot.mjs [--out DIR] [--targets vscode,positron,rstudio,jupyter]
+//   node shoot.mjs [--out DIR] [--targets vscode,positron,rstudio]
 //     [--work DIR] [--no-grid]
 //
 // Runs in the gallery container (see README.md), where the editors are
@@ -18,7 +18,7 @@ import { log, sh, readJson } from './common.mjs';
 import { composeGrid } from './grid.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ALL = ['vscode', 'positron', 'rstudio', 'jupyter'];
+const ALL = ['vscode', 'positron', 'rstudio'];
 const opt = parseArgs(process.argv.slice(2), {
   out: path.join(HERE, 'out'),
   targets: ALL.join(','),

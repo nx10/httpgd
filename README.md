@@ -4,20 +4,20 @@
 [![R-CMD-check](https://github.com/nx10/httpgd/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/nx10/httpgd/actions/workflows/R-CMD-check.yaml)
 [![CRAN](https://www.r-pkg.org/badges/version/httpgd)](https://CRAN.R-project.org/package=httpgd)
 ![downloads](https://cranlogs.r-pkg.org/badges/grand-total/httpgd)
-[![Codecov test coverage](https://codecov.io/gh/nx10/httpgd/branch/master/graph/badge.svg)](https://app.codecov.io/gh/nx10/httpgd?branch=master)
 <!-- badges: end -->
 
-An HTTP/WebSocket graphics device for R. Serves plots asynchronously and includes an interactive web-based plot viewer. Built to embed live R graphics in IDEs and other applications.
+An R graphics device that serves plots over HTTP and WebSocket, with a live browser viewer. Built to embed live R graphics in editors, IDEs and other applications.
 
 Powered by [`unigd`](https://github.com/nx10/unigd).
 
 ## Features
 
-* Fast, asynchronous plot rendering
-* Interactive plot viewer with history and resizing
-* Multiple concurrent clients
-* Export to SVG, PNG, PDF, EPS, and more
-* Stateless HTTP/WebSocket API
+* Live viewer with plot history, resizing and export
+* Sends each plot as SVG or PNG, whichever is faster
+* Sharp on high-DPI screens
+* Works locally, over SSH and behind reverse proxies
+* Token authentication, multiple clients
+* HTTP/WebSocket API for editors and other tools
 
 ## Demo
 
@@ -37,7 +37,10 @@ Or install the development version from GitHub:
 remotes::install_github("nx10/httpgd")
 ```
 
-See [system requirements](https://nx10.dev/httpgd/articles/a00_installation.html#system-requirements) for details.
+### System requirements
+
+- R >= 4.3.0.
+- Installing from source needs a C++20 compiler. httpgd links no system libraries of its own; see the [`unigd` system requirements](https://nx10.dev/unigd/articles/a00_installation.html#system-requirements) for the ones `unigd` needs.
 
 ## Usage
 
@@ -58,7 +61,7 @@ Everything else is on the [documentation site](https://nx10.dev/httpgd/):
 - [Getting started](https://nx10.dev/httpgd/articles/a01_how-to-get-started.html)
 - [Plotting in `unigd`](https://nx10.dev/unigd/articles/b00_guide.html)
 - [Function reference](https://nx10.dev/httpgd/reference/index.html)
-- [VS Code](https://nx10.dev/httpgd/articles/b01_vscode.html) / [RStudio](https://nx10.dev/httpgd/articles/b02_rstudio.html) / [Docker](https://nx10.dev/httpgd/articles/b03_docker.html)
+- [Editors and containers](https://nx10.dev/httpgd/articles/b01_editors.html) (VS Code, Positron, RStudio, Docker)
 - [Remote access](https://nx10.dev/httpgd/articles/b04_remote-access.html) (SSH, reverse proxies)
 - [HTTP/WebSocket API](https://nx10.dev/httpgd/articles/c01_httpgd-api.html)
 
@@ -72,4 +75,4 @@ Everything else is on the [documentation site](https://nx10.dev/httpgd/):
 
 ## License
 
-Licensed under GPL v2.0. Webserver based on [`CrowCpp/Crow`](https://github.com/CrowCpp/Crow). Vendored license copies are in [`./inst/licenses`](https://github.com/nx10/httpgd/tree/master/inst/licenses).
+GPL (>= 2). Webserver based on [`CrowCpp/Crow`](https://github.com/CrowCpp/Crow). Vendored license copies are in [`./inst/licenses`](https://github.com/nx10/httpgd/tree/master/inst/licenses).

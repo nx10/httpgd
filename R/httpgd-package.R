@@ -6,9 +6,6 @@
 #' @useDynLib httpgd, .registration=TRUE
 "_PACKAGE"
 
-.onLoad <- function(libname, pkgname) {
-}
-
 #' @importFrom grDevices dev.list dev.off
 .onUnload <- function(libpath) {
   hgd_close(all = TRUE)

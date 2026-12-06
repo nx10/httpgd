@@ -1,0 +1,39 @@
+{
+  "created": "2026-12-06T22:57:11.292Z",
+  "tiles": [
+    {
+      "target": "vscode",
+      "label": "VS Code",
+      "how": "The R extension with r.plot.backend set to \"httpgd\": its plot viewer beside the editor, drawn by httpgd.",
+      "file": "vscode.png"
+    },
+    {
+      "target": "positron",
+      "label": "Positron",
+      "how": "hgd() and hgd_view(): httpgd's viewer in the Viewer pane.",
+      "file": "positron.png"
+    },
+    {
+      "target": "rstudio",
+      "label": "RStudio",
+      "how": "hgd() and hgd_view(): httpgd's viewer in the Viewer pane.",
+      "file": "rstudio.png"
+    }
+  ],
+  "failed": [],
+  "versions": {
+    "VS Code": "1.148.0",
+    "R extension (REditorSupport.r)": "3.4.0",
+    "R syntax extension (REditorSupport.r-syntax)": "0.1.5",
+    "Positron": "2026.11.1-4",
+    "ark": "0.1.252+488.cef720b",
+    "RStudio Server": "2026.11.1+204",
+    "R": "4.6.2",
+    "httpgd": "2.1.4",
+    "unigd": "0.2.0.9005",
+    "ggplot2": "4.0.4",
+    "Playwright": "1.65.1",
+    "OS": "Ubuntu 26.04.1 LTS",
+    "Chromium": "159.0.8154.6"
+  }
+}

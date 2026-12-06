@@ -1,16 +1,20 @@
 ## Test environments
-- GitHub Actions: macOS (release, oldrel-1), Windows (release), Ubuntu (devel, release, oldrel-1, oldrel-2, devel+Clang 21)
-- R-hub: linux, windows, macos-arm64, clang-asan, clang-ubsan, gcc-asan, clang16-clang20, etc.
+
+- GitHub Actions: macOS (release, oldrel-1), Windows (release), Ubuntu (devel, release, oldrel-1, oldrel-2), Ubuntu R-devel with clang 21.
+- R-hub: <fill in after the run>.
+- win-builder: devel, release, oldrelease.
 
 ## R CMD check results
 
-0 errors | 0 warnings | 0 notes
+0 errors | 0 warnings | 1 note
 
-## Resubmission
+- installed size: <n> MB, mostly the compiled web server.
 
-This package was archived on 2025-04-23.
+## Notes
 
-Addresses reviewer feedback from previous submission (v2.1.3): replaced T/F with TRUE/FALSE, added missing \value tag to hgd_watch.Rd, removed inline comment flagged as commented-out code in hgd_close.Rd examples.
+- This release requires unigd 1.0.0 (submitted <date>, now on CRAN).
+- The package is compiled as C++20: under C++17, the macOS 11 SDK's libc++ warns about std::allocator<void> in 'AsioHeaders' (the r-oldrel-macos WARN of 2.1.4).
 
 ## Downstream dependencies
+
 There are no downstream dependencies.

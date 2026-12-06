@@ -45,7 +45,7 @@ hgd_url(host = "localhost", port = 9000)
 
 ## Security
 
-httpgd is a development tool, and its network security has not been thoroughly tested.
+httpgd is a development tool.
 
 - Keep the default `host = "127.0.0.1"` where you can, and connect through SSH or a proxy as described below. Listen on `"0.0.0.0"` only in trusted networks.
 - Keep the token on. On a shared server, every user of the machine can connect to ports on `127.0.0.1`; the token is what keeps them out.
@@ -83,11 +83,11 @@ Host myserver
   LocalForward 8888 127.0.0.1:8888
 ```
 
-Editors with remote development, such as VS Code with Remote-SSH or Dev Containers, forward ports the same way (see their "Ports" view). For plots inside VS Code, see the [VS Code](b01_vscode.html) article.
+Editors with remote development, such as VS Code with Remote-SSH or Dev Containers, forward ports the same way (see their "Ports" view). For plots inside VS Code, see [Editors and containers](b01_editors.html#vs-code).
 
 ## Reverse proxies
 
-The viewer finds the server relative to the address it was loaded from, including the path, so it works behind a reverse proxy that serves httpgd under a path prefix. The proxy only has to forward requests to the httpgd port. It may strip the prefix (a request for `https://example.com/httpgd/live` reaches httpgd as `/live`) or keep it (`/httpgd/live`); httpgd needs no setting for either. Since httpgd routes a prefixed request by the last segment of its path, path-based proxy rules cannot block individual endpoints (`/clear` is also reachable as `/anything/clear`); access control is the token, which every endpoint except the static viewer files requires.
+The viewer finds the server relative to the address it was loaded from, including the path, so it works behind a reverse proxy that serves httpgd under a path prefix. The proxy only has to forward requests to the httpgd port. It may strip the prefix (a request for `https://example.com/httpgd/live` reaches httpgd as `/live`) or keep it (`/httpgd/live`); httpgd needs no setting for either. Proxy rules cannot block single endpoints, because httpgd routes any path by its last segment (`/clear` is also `/anything/clear`). Access is controlled by the token.
 
 The WebSocket uses the same prefix (`wss://example.com/httpgd/`). If the proxy forwards WebSocket upgrades, the viewer gets updates over it; otherwise it falls back to polling (see [WebSockets and polling](#websockets-and-polling)).
 
@@ -134,7 +134,7 @@ Browser-based editors and notebook servers often include a proxy for ports on th
 - code-server: `https://<code-server>/proxy/8888/live?token=...` or `https://<code-server>/absproxy/8888/live?token=...`, which `hgd_url(host = "https://<code-server>/absproxy/8888")` returns.
 - JupyterHub with `jupyter-server-proxy`: `https://<hub>/user/<name>/proxy/8888/live?token=...` or `https://<hub>/user/<name>/proxy/absolute/8888/live?token=...`.
 
-In RStudio Server, `hgd_view()` opens the viewer in the Viewer pane, which RStudio serves under a path prefix of its own (see the [RStudio](b02_rstudio.html) article). This was tested with RStudio Server 2026.11.0: the Viewer pane shows the plots and receives updates over the WebSocket.
+In RStudio Server, `hgd_view()` opens the viewer in the Viewer pane, which RStudio serves under a path prefix of its own (see [Editors and containers](b01_editors.html#positron-and-rstudio)).
 
 ## The `hgd` URL parameter
 
@@ -180,7 +180,7 @@ hgd(
 
 The plots name the font that R measured the text with, so the font must also be available to R (here installed, and selected for `"sans"` with `system_fonts`). Font family names in `web_fonts` are looked up online once, when the device opens.
 
-With web fonts, the viewer shows the plot inline in the page instead of as an image, as browsers do not load fonts from URLs for images. The page gets the fonts once, and the browser loads them once for all plots and sizes. An inline plot is part of the page, so very large plots (many thousands of points) make the viewer slower than as an image. The thumbnails in the sidebar and the preview of the export dialog are still images in the fonts of the browser, and so are PNGs that the viewer makes itself (copy and download PNG in the toolbar). PNGs from the export dialog are rendered on the server with the fonts installed there, and SVGs (`svg` and `svgz`) from the viewer or the server carry the web fonts. Portable SVGs (`svgp` and `svgzp`) have none.
+With web fonts the viewer puts the plot into the page instead of showing it as an image, because images cannot load fonts from URLs. Very large plots make the viewer slower this way. Thumbnails, the export preview and PNGs made in the browser (copy, download PNG) still use the browser's fonts. SVG exports carry the web fonts; portable SVGs (`svgp`, `svgzp`) do not.
 
 A browser without access to the font URLs, for example without internet access, needs the fonts embedded. With `repositories = NULL`, `systemfonts::fonts_as_import()` embeds fonts as R finds them, here the regular and bold faces of the family that R uses for `"sans"`:
 

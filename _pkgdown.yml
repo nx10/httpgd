@@ -5,14 +5,17 @@ template:
 articles:
   - title: Getting Started
     contents:
-    - a00_installation
     - a01_how-to-get-started
-  - title: IDEs & Environments
+  - title: Editors & Environments
     contents:
-    - b01_vscode
-    - b02_rstudio
-    - b03_docker
+    - b01_editors
+    - articles/editor-gallery
     - b04_remote-access
   - title: Developer Reference
     contents:
     - c01_httpgd-api
+redirects:
+  - ["articles/a00_installation.html", "articles/a01_how-to-get-started.html#installation"]
+  - ["articles/b01_vscode.html", "articles/b01_editors.html#vs-code"]
+  - ["articles/b02_rstudio.html", "articles/b01_editors.html#positron-and-rstudio"]
+  - ["articles/b03_docker.html", "articles/b01_editors.html#docker"]

@@ -7,13 +7,16 @@ Authors@R:
       person(given = "Florian", family = "Rupprecht", email = "floruppr@gmail.com", role = c("aut", "cre"), comment = c(ORCID = "0000-0002-1795-8624")),
       person(given = "Kun", family = "Ren", role = "ctb", email = "mail@renkun.me"),
       person("Jeroen", "Ooms", role = c("ctb"), email = "jeroen@berkeley.edu", comment = c(ORCID = "0000-0002-4035-0289")),
-      person(given = "Bill", family = "Evans", role = "ctb", email = "Bill@8PawExpress.com")
+      person(given = "Bill", family = "Evans", role = "ctb", email = "Bill@8PawExpress.com"),
+      person("ipkn", role = "cph", comment = "Crow web framework in src/lib"),
+      person("CrowCpp", role = "cph", comment = "Crow web framework in src/lib"),
+      person("Authors of the plot viewer's JavaScript libraries", role = "cph",
+             comment = "inst/www, see LICENSE.note")
     )
-Description: A graphics device for R that is accessible via network protocols.
-    This package was created to make it easier to embed live R graphics in 
-    integrated development environments and other applications.
-    The included 'HTML/JavaScript' client (plot viewer) aims to provide a better overall user experience when dealing with R graphics.
-    The device asynchronously serves graphics via 'HTTP' and 'WebSockets'.
+Description: A graphics device that serves plots over 'HTTP' and
+    'WebSockets', with a browser-based plot viewer. Plots update live, are
+    redrawn at the size of the viewer and can be exported in several formats.
+    Made for embedding live R graphics in editors and other applications.
 License: GPL (>= 2)
 SystemRequirements: C++20
 Depends:
@@ -31,7 +34,6 @@ Suggests:
     xml2 (>= 1.0.0),
     knitr,
     rmarkdown,
-    covr,
     future (>= 1.40.0),
     httr,
     jsonlite

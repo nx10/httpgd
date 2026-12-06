@@ -11,9 +11,6 @@ ARG VSCODE_R_VERSION=3.4.0
 ARG VSCODE_R_SYNTAX_VERSION=0.1.5
 ARG POSITRON_VERSION=2026.11.1-4
 ARG RSTUDIO_VERSION=2026.11.1+204
-ARG UV_VERSION=0.13.9
-ARG PYTHON_VERSION=3.13
-ARG JUPYTERLAB_VERSION=4.6.6
 
 # The user the editors run as (RStudio refuses root, the others warn).
 ENV DEFAULT_USER=user
@@ -29,8 +26,6 @@ COPY install/vscode.sh /opt/gallery/install/
 RUN sh /opt/gallery/install/vscode.sh
 COPY install/positron.sh /opt/gallery/install/
 RUN sh /opt/gallery/install/positron.sh
-COPY install/jupyter.sh /opt/gallery/install/
-RUN sh /opt/gallery/install/jupyter.sh
 
 COPY entrypoint.sh /usr/local/bin/gallery-shoot
 RUN chmod +x /usr/local/bin/gallery-shoot

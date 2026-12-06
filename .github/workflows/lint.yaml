@@ -75,7 +75,7 @@ jobs:
           )
           if (length(lints) > 0) {
             print(lints)
-            stop("Column lints found")
+            stop("Lints found")
           }
         shell: Rscript {0}
 

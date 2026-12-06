@@ -1,17 +1,12 @@
 
 #' Asynchronous HTTP server graphics device.
 #'
-#' This function initializes a httpgd graphics device and
-#' starts a local webserver, that allows for access via HTTP and WebSockets.
-#' A link will be printed by which the web client can be accessed using
-#' a browser.
-#'
-#' All font settings and descriptions are adopted from the excellent
-#' 'svglite' package.
+#' Opens a httpgd graphics device and starts its web server. Prints the URL
+#' of the plot viewer.
 #'
 #' @param host Server hostname. Set to `"0.0.0.0"` to enable remote access.
-#'   We recommend to **only enable remote access in trusted networks**.
-#'   The network security of httpgd has not yet been properly tested.
+#'   httpgd is a development tool. Listen on `"0.0.0.0"` only in trusted
+#'   networks, and keep the token on.
 #' @param port Server port. If this is set to `0`, an open port
 #'   will be assigned.
 #' @param width Initial plot width (pixels).
@@ -40,7 +35,7 @@
 #'   This parameter can be set to `TRUE` to generate a random 16 character
 #'   alphanumeric token. A random token of the specified length is generated
 #'   when it is set to a number. `FALSE` deactivates the token.
-#' @param silent When set to `FALSE` no information will be printed to console.
+#' @param silent When set to `TRUE`, the viewer URL is not printed.
 #' @param reset_par If set to `TRUE`, global graphics parameters will be saved
 #'   on device start and reset every time the plots are cleared (see
 #'   [graphics::par()]).
@@ -59,8 +54,7 @@
 #' @export
 #'
 #' @examples
-#' \dontrun{
-#'
+#' if (interactive()) {
 #' hgd() # Initialize graphics device and start server
 #' hgd_browse() # Or copy the displayed link in the browser
 #'
@@ -176,19 +170,17 @@ hgd_print_welcome <- function(which) {
 #' @return List of status variables with the following named items:
 #'   `$host`: Server hostname,
 #'   `$port`: Server port,
-#'   `$token`: Security token,
-#'   `$title`: Browser tab title (see [hgd_title()]),
-#'   `$hsize`: Plot history size (how many plots are accessible),
-#'   `$upid`: Update ID (changes when the device has received new information),
-#'   `$active`: Is the device the currently activated device.
+#'   `$token`: Security token (`""` if none),
+#'   `$status`: Versions of unigd and httpgd, and the number of WebSocket
+#'   connections,
+#'   `$title`: Browser tab title (see [hgd_title()]).
+#'   For the plot history, see [unigd::ugd_state()].
 #'
 #' @importFrom grDevices dev.cur
-#' @importFrom unigd ugd_state
 #' @export
 #'
 #' @examples
-#' \dontrun{
-#'
+#' if (interactive()) {
 #' hgd()
 #' hgd_details()
 #' plot(1, 1)
@@ -220,8 +212,7 @@ hgd_details <- function(which = dev.cur()) {
 #' @export
 #'
 #' @examples
-#' \dontrun{
-#'
+#' if (interactive()) {
 #' hgd(title = "Analysis A")
 #' hgd_title("Analysis B") # connected clients update immediately
 #' hgd_title() # returns "Analysis B"
@@ -334,8 +325,7 @@ resolve_endpoint <- function(endpoint) {
 #' @export
 #'
 #' @examples
-#' \dontrun{
-#'
+#' if (interactive()) {
 #' hgd()
 #' my_url <- hgd_url()
 #' hgd_url(0) # last plot
@@ -383,7 +373,7 @@ hgd_url <- function(endpoint = "live",
     "%s/%s%s",
     base,
     ep$path,
-    ifelse(length(qry) == 0, "", paste0("?", build_http_query(qry)))
+    if (length(qry)) paste0("?", build_http_query(qry)) else ""
   )
 }
 
@@ -402,8 +392,7 @@ hgd_url <- function(endpoint = "live",
 #' @export
 #'
 #' @examples
-#' \dontrun{
-#'
+#' if (interactive()) {
 #' hgd()
 #' hgd_browse() # open browser
 #' hist(rnorm(100))
@@ -426,8 +415,7 @@ hgd_browse <- function(..., which = dev.cur(), browser = getOption("browser")) {
 #' @export
 #'
 #' @examples
-#' \dontrun{
-#'
+#' if (interactive()) {
 #' hgd()
 #' hgd_view()
 #' hist(rnorm(100))
@@ -447,8 +435,9 @@ hgd_view <- function() {
 
 #' Close httpgd device.
 #'
-#' This achieves the same effect as [grDevices::dev.off()],
-#' but will only close the device if it has the httpgd type.
+#' Closes device `which` if it is a unigd device, such as one opened by
+#' [hgd()], or all unigd devices with `all = TRUE`. Unlike
+#' [grDevices::dev.off()], it leaves other devices open.
 #'
 #' @param which Which device (ID).
 #' @param all Should all running httpgd devices be closed.
@@ -461,8 +450,7 @@ hgd_view <- function() {
 #' @export
 #'
 #' @examples
-#' \dontrun{
-#'
+#' if (interactive()) {
 #' hgd()
 #' hgd_browse() # open browser
 #' hist(rnorm(100))
@@ -474,13 +462,14 @@ hgd_view <- function() {
 #' hgd_close(all = TRUE)
 #' }
 hgd_close <- function(which = dev.cur(), all = FALSE) {
-  ugd_close(which, all) # todo: only close httpgd client devices?
+  ugd_close(which, all)
 }
 
 #' Generate random alphanumeric token.
 #'
-#' This is mainly used internally by httpgd, but exposed for
-#' testing purposes.
+#' Generates a random alphanumeric token, as `hgd(token = n)` does. Use it to
+#' pick a token before starting the device, for example to pass the same token
+#' to [hgd()] and to a client.
 #'
 #' @param len Token length (number of characters).
 #'
@@ -510,7 +499,7 @@ files_changed <- function(snap1, snap2) {
 #' This function may be used to rapidly develop visualizations
 #' by replacing a workflow of reloading and executing code manually.
 #'
-#' @param watch Paths that are watched for changes (see [utils::fileSnapshot()])
+#' @param watch Paths of the files that are watched for changes.
 #' @param on_change Will be called when a file changes.
 #' @param interval Time interval in which changes are detected (in seconds).
 #' @param on_start Will be called after the httpgd server is started
@@ -522,17 +511,15 @@ files_changed <- function(snap1, snap2) {
 #' @param reset_par If set to `TRUE`, global graphics parameters will be saved
 #'   on device start and reset every time [unigd::ugd_clear()] is called (see
 #'   [graphics::par()]).
-#' @param ... Additional parameters passed to `hgd(webserver=FALSE, ...)`
+#' @param ... Additional parameters passed to [hgd()].
 #'
 #' @return No return value, called for side effects.
 #'
-#' @importFrom utils changedFiles fileSnapshot
 #' @importFrom unigd ugd_clear
 #' @export
 #'
 #' @examples
-#' \dontrun{
-#'
+#' if (interactive()) {
 #' # --- my_code.R ---
 #'
 #' plot(rnorm(100), col = "red")
@@ -560,7 +547,7 @@ hgd_watch <- function(watch = list.files(pattern = "\\.R$", ignore.case = TRUE),
     on_error <- function(...) {}
   }
 
-  hgd(..., reset_par = reset_par) # todo move this to unigd, inject client
+  hgd(..., reset_par = reset_par)
   tryCatch(
     {
       if (!is.null(on_start)) {

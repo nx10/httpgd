@@ -1,5 +1,19 @@
-The httpgd package as a whole is distributed under GPL-2. The httpgd package includes other open source software components. The following is a list of these components:
+The httpgd package as a whole is distributed under GPL (>= 2). It includes
+the following third-party components:
 
-* CrowCpp: BSD 3-Clause
+* CrowCpp (src/lib): BSD 3-Clause.
+  Copyright (c) 2014-2017 ipkn, 2020-2022 CrowCpp.
+* Plot viewer (inst/www/bundle.js, inst/www/index.css): compiled and minified
+  from the TypeScript and Svelte sources in the client/ directory of the
+  source repository, https://github.com/nx10/httpgd/tree/master/client, which
+  is not part of the package tarball. It is built with `npm ci` and
+  `npm run build` in client/.
+  The build includes code from these libraries:
+  - MIT: svelte, bits-ui, svelte-toolbelt, runed, mode-watcher,
+    @floating-ui/core, @floating-ui/dom, @floating-ui/utils, tabbable, clsx,
+    tailwind-merge, tailwind-variants, style-to-object, inline-style-parser,
+    tailwindcss, tw-animate-css.
+  - ISC: @lucide/svelte (Lucide icons; the icons derived from Feather are MIT).
 
-Full copies of the license agreements used by these components are included in `inst/licenses`.
+Full copies of the licenses are in inst/licenses: CrowCpp-BSD-3-Clause.txt
+and viewer-libraries.txt.

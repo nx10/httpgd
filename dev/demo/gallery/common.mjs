@@ -66,9 +66,9 @@ export function viewerFrame(frames) {
 }
 
 // httpgd's viewer shows exactly one plot, loaded, drawn at the size of its
-// area; with storedSize, drawn at the device's size and scaled to fill it.
-export function plotState(frame, { storedSize = false } = {}) {
-  return frame.evaluate((storedSize) => {
+// area in device pixels.
+export function plotState(frame) {
+  return frame.evaluate(() => {
     const img = document.querySelector('img[alt="Plot"]');
     if (!img) return { ok: false, why: 'no plot image' };
     const box = img.parentElement.getBoundingClientRect();
@@ -78,27 +78,27 @@ export function plotState(frame, { storedSize = false } = {}) {
       stale: img.classList.contains('opacity-80'),
       area: [Math.round(box.width), Math.round(box.height)],
       plot: [Number(u.searchParams.get('width')), Number(u.searchParams.get('height'))],
-      // an SVG's own size: the stored size when R could not redraw (busy, or
-      // not running its event loop)
+      dpr: window.devicePixelRatio,
       natural: [img.naturalWidth, img.naturalHeight],
       shown: [Math.round(img.getBoundingClientRect().width), Math.round(img.getBoundingClientRect().height)],
       src: img.src.replace(/token=[^&]+/, 'token=…'),
       label: [...document.querySelectorAll('button')].map((b) => b.textContent.trim()).find((t) => /^\d+\/\d+$/.test(t)),
     };
-    const near = (a, b) => Math.abs(a[0] - b[0]) <= 1 && Math.abs(a[1] - b[1]) <= 1;
-    const aspect = (a) => a[0] / a[1];
-    const drawn = storedSize ? Math.abs(aspect(s.natural) / aspect(s.area) - 1) < 0.01 && near(s.shown, s.area) : near(s.natural, s.area);
-    s.ok = s.loaded && !s.stale && s.area[0] >= 200 && s.area[1] >= 150 && near(s.plot, s.area) && drawn && s.label === '1/1';
+    const near = (a, b, d = 1) => Math.abs(a[0] - b[0]) <= d && Math.abs(a[1] - b[1]) <= d;
+    // requested in device pixels; a PNG has that size, an SVG the CSS size
+    const device = s.area.map((v) => v * s.dpr);
+    const drawn = near(s.natural, s.plot) || near(s.natural, s.area);
+    s.ok = s.loaded && !s.stale && s.area[0] >= 200 && s.area[1] >= 150 && near(s.plot, device, s.dpr) && drawn && near(s.shown, s.area) && s.label === '1/1';
     return s;
-  }, storedSize);
+  });
 }
 
 // Waits until the viewer shows the one plot at the size of its area.
-export async function expectViewer(what, frames, { ms = 60000, storedSize = false } = {}) {
+export async function expectViewer(what, frames, { ms = 60000 } = {}) {
   let frame;
   await until(`${what}: httpgd viewer frame`, () => (frame = viewerFrame(frames())), ms);
   let last;
-  await until(`${what}: plot shown in the httpgd viewer`, async () => (last = await plotState(frame, { storedSize })).ok, ms).catch((e) => {
+  await until(`${what}: plot shown in the httpgd viewer`, async () => (last = await plotState(frame)).ok, ms).catch((e) => {
     throw new Error(`${e.message}; viewer state ${JSON.stringify(last)}`);
   });
   log(`${what}: viewer state ${JSON.stringify(last)}`);

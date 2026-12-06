@@ -16,12 +16,12 @@ Number and name of the new active device (after the specified device
 has been shut down).
 }
 \description{
-This achieves the same effect as \code{\link[grDevices:dev]{grDevices::dev.off()}},
-but will only close the device if it has the httpgd type.
+Closes device \code{which} if it is a unigd device, such as one opened by
+\code{\link[=hgd]{hgd()}}, or all unigd devices with \code{all = TRUE}. Unlike
+\code{\link[grDevices:dev]{grDevices::dev.off()}}, it leaves other devices open.
 }
 \examples{
-\dontrun{
-
+if (interactive()) {
 hgd()
 hgd_browse() # open browser
 hist(rnorm(100))

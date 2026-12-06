@@ -7,6 +7,24 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
+## Installation
+
+Install from CRAN:
+
+```R
+install.packages("httpgd")
+```
+
+Or install the development version from GitHub:
+
+```R
+remotes::install_github("nx10/httpgd")
+```
+
+httpgd needs R >= 4.3.0, and a C++20 compiler to install from source. For the system libraries that unigd needs, see the [`unigd` system requirements](https://nx10.dev/unigd/articles/a00_installation.html#system-requirements).
+
+## Usage
+
 Start the device:
 
 ```R
@@ -40,7 +58,7 @@ dev.off()
 | Keys | Result |
 |:----:|--------|
 | <kbd>&#8592;</kbd> <kbd>&#8594;</kbd> <kbd>&#8593;</kbd> <kbd>&#8595;</kbd> | Navigate plot history. |
-| <kbd>+</kbd> / <kbd>-</kbd> | Zoom in and out. |
+| <kbd>+</kbd> / <kbd>-</kbd> | Zoom in and out (<kbd>=</kbd> also zooms in). |
 | <kbd>0</kbd> | Reset zoom level. |
 | <kbd>N</kbd> | Jump to the newest plot. |
 | <kbd>del</kbd> / <kbd>D</kbd> | Delete plot. |
@@ -49,16 +67,14 @@ dev.off()
 | <kbd>P</kbd> | Download plot as PNG. |
 | <kbd>C</kbd> | Copy plot to clipboard (as PNG). |
 | <kbd>H</kbd> | Toggle plot history (sidebar). |
+| <kbd>E</kbd> | Open the export dialog. |
+| <kbd>T</kbd> | Toggle light and dark theme. |
+| <kbd>?</kbd> | Show the keyboard shortcuts. |
 
 ## SVG or PNG
 
-The viewer shows each plot as SVG or as PNG, whichever the browser shows faster: SVG for most plots, PNG for plots with many thousands of points, lines or labels, at the screen's resolution. The server decides per plot by what it draws and the size it is shown at, and keeps its choice while a plot grows, so a plot that R draws in steps changes format at most once. Downloads (<kbd>S</kbd>, <kbd>P</kbd>) and the export dialog always give the format they name.
-
-To always see one format, add `renderer=svg` or `renderer=png` to the viewer's URL:
-
-```R
-hgd_browse(renderer = "svg")
-hgd_url(renderer = "png")
-```
+The viewer shows each plot as SVG or PNG, whichever your browser shows faster: SVG for most plots, PNG for plots with many thousands of elements. Downloads and the export dialog always give the format they name. To always see one format, add `renderer=svg` or `renderer=png` to the viewer URL, for example `hgd_browse(renderer = "svg")`.
 
 For more on rendering and output formats, see the [`unigd` plotting guide](https://nx10.dev/unigd/articles/b00_guide.html).
+
+To use httpgd in an editor or a container, see [Editors and containers](b01_editors.html). To view plots from another machine, see [Remote access](b04_remote-access.html).
