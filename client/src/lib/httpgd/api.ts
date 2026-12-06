@@ -65,7 +65,7 @@ export async function fetchRenderers(
     apiUrl(base, "renderers"),
     token,
   );
-  return data.renderers;
+  return Array.isArray(data.renderers) ? data.renderers : [];
 }
 
 export async function fetchInfo(
