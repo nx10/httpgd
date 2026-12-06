@@ -1,1 +1,4 @@
+# C++20: in C++17, libc++ before 12.0.1 (macOS 11 SDK) deprecates the
+# std::allocator<void> that asio uses.
+CXX_STD = CXX20
 PKG_CPPFLAGS = -Ilib -DFMT_HEADER_ONLY -DCROW_DISABLE_STATIC_DIR
