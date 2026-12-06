@@ -177,7 +177,7 @@ directory.
    includes the other headers, among them the two multipart ones). httpgd
    includes `crow/app.h`, `crow/json.h` and `crow/middlewares/cors.h`
    directly. Check that no vendored header of the new release includes an
-   omitted one (`grep -rn '#include "crow/' src/lib/crow`); if one does,
-   vendor it too.
+   omitted one; this must print nothing:
+   `grep -rnE '#include ["<]crow/(multipart(_view)?|middlewares/(cookie_parser|session|utf-8))\.h' src/lib/crow`
 3. Re-apply the patches listed above (check if upstream has fixed any)
 4. Build and run `R CMD check` - look for new warnings or the `std::cerr` NOTE

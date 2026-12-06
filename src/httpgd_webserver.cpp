@@ -1,7 +1,6 @@
 
 #include "httpgd_webserver.h"
 
-#define CROW_MAIN
 #include <R_ext/Print.h>
 #include <algorithm>
 #include <chrono>
