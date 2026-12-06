@@ -131,6 +131,11 @@ test_that("No CORS headers unless cors = TRUE", {
     httr::headers(res_on)[["access-control-allow-headers"]],
     "X-HTTPGD-TOKEN, *"
   )
+  # scripts on other origins can read which renderer auto chose
+  expect_equal(
+    httr::headers(res_on)[["access-control-expose-headers"]],
+    "X-Httpgd-Renderer"
+  )
 })
 
 test_that("CORS preflight allows the token header", {

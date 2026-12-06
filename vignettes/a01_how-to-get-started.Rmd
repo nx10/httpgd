@@ -50,4 +50,15 @@ dev.off()
 | <kbd>C</kbd> | Copy plot to clipboard (as PNG). |
 | <kbd>H</kbd> | Toggle plot history (sidebar). |
 
+## SVG or PNG
+
+The viewer shows each plot as SVG or as PNG, whichever the browser shows faster: SVG for most plots, PNG for plots with many thousands of points, lines or labels, at the screen's resolution. The server decides per plot by what it draws and the size it is shown at, and keeps its choice while a plot grows, so a plot that R draws in steps changes format at most once. Downloads (<kbd>S</kbd>, <kbd>P</kbd>) and the export dialog always give the format they name.
+
+To always see one format, add `renderer=svg` or `renderer=png` to the viewer's URL:
+
+```R
+hgd_browse(renderer = "svg")
+hgd_url(renderer = "png")
+```
+
 For more on rendering and output formats, see the [`unigd` plotting guide](https://nx10.dev/unigd/articles/b00_guide.html).

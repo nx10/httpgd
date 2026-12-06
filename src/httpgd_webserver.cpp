@@ -395,6 +395,14 @@ WebServer::WebServer(const HttpgdServerConfig& t_conf)
   {
     return HTTPGD_CLIENT_INFO;
   };
+
+  if (m_api && ugd::api_revision >= 2)
+  {
+    unigd_renderer_info png;
+    const auto png_handle = m_api->renderers_find("png", &png);
+    m_auto_png = png_handle != nullptr;
+    m_api->renderers_find_destroy(png_handle);
+  }
 }
 
 bool WebServer::start()
@@ -485,7 +493,7 @@ void WebServer::setup()
   auto& cors = m_app.get_middleware<crow::CORSHandler>();
   if (m_conf.cors)
   {
-    cors.global().origin("*").headers("X-HTTPGD-TOKEN", "*");
+    cors.global().origin("*").headers("X-HTTPGD-TOKEN", "*").expose("X-Httpgd-Renderer");
   }
   else
   {
@@ -809,7 +817,12 @@ crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
   }
   // No plot at all: unigd answers 404.
   const UNIGD_PLOT_ID p_id = p_found.value_or(-1);
-  const auto p_renderer = param_to<std::string>(t_params.get("renderer")).value_or("svg");
+  auto p_renderer = param_to<std::string>(t_params.get("renderer")).value_or("svg");
+  if (p_renderer == "auto")
+  {
+    p_renderer = auto_renderer(t_handle, p_id, width, height, zoom,
+                               param_to<bool>(t_params.get("inline")).value_or(false));
+  }
 
   unigd_renderer_info rinfo;
   auto rinfo_handle = m_api->renderers_find(p_renderer.c_str(), &rinfo);
@@ -840,6 +853,7 @@ crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
   }
 
   auto res = crow::response(plot_return(rinfo, std::move(render)));
+  res.add_header("X-Httpgd-Renderer", p_renderer);
   m_api->device_render_destroy(render_handle);
   m_api->renderers_find_destroy(rinfo_handle);
 
@@ -869,6 +883,33 @@ crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
   return res;
 }
 
+const char* WebServer::auto_renderer(UNIGD_HANDLE t_handle, UNIGD_PLOT_ID t_id,
+                                     double t_width, double t_height, double t_zoom,
+                                     bool t_inline)
+{
+  const char* svg = t_inline ? "svgp" : "svg";
+  if (!m_auto_png)
+  {
+    return svg;
+  }
+  // The stored page: counted as R draws, so this never waits for R.
+  unigd_plot_stats stats{};
+  stats.size = sizeof(stats);
+  if (!m_api->device_plot_stats(t_handle, t_id, &stats))
+  {
+    return svg;
+  }
+  // The device pixels of the render: the requested size, or the stored one.
+  const double w = (t_width > 0 ? t_width : stats.width) * t_zoom;
+  const double h = (t_height > 0 ? t_height : stats.height) * t_zoom;
+  // The choice is kept per requested size: views of other sizes (thumbnails,
+  // other windows) do not change it.
+  const autorender::Choices::Key key{t_id,
+                                     static_cast<int>(std::lround(t_width * t_zoom)),
+                                     static_cast<int>(std::lround(t_height * t_zoom))};
+  return m_auto.choose(key, autorender::element_count(stats), w * h) ? "png" : svg;
+}
+
 crow::response WebServer::remove_response(UNIGD_HANDLE t_handle,
                                           const crow::query_string& t_params)
 {
@@ -880,6 +921,7 @@ crow::response WebServer::remove_response(UNIGD_HANDLE t_handle,
   const auto status = m_api->device_plots_remove_wait(t_handle, *p_id, R_WAIT_MS);
   if (status == UNIGD_CALL_OK)
   {
+    m_auto.remove(*p_id);
     return crow::response(state_json(m_api->device_state(t_handle)));
   }
   return status == UNIGD_CALL_BUSY ? r_busy_response()
@@ -895,6 +937,7 @@ crow::response WebServer::clear_response(UNIGD_HANDLE t_handle)
   const auto status = m_api->device_plots_clear_wait(t_handle, R_WAIT_MS);
   if (status == UNIGD_CALL_OK)
   {
+    m_auto.clear();
     return crow::response(state_json(m_api->device_state(t_handle)));
   }
   return status == UNIGD_CALL_BUSY ? r_busy_response()

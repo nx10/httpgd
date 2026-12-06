@@ -120,11 +120,16 @@ unigd::ugd_render() # last plot, cached size
 | `zoom`     | Zoom level.                  | `1` (No zoom). `0.5` would be 50% and `2` 200%.         |
 | `index`    | Plot history index.          | Newest plot.                                            |
 | `id`       | Static plot ID.              | `index` will be used.                                   |
-| `renderer` | Renderer.                    | `svg`.                                                  |
+| `renderer` | Renderer, or `auto`.         | `svg`.                                                  |
+| `inline`   | `true`: `auto` uses `svgp`.  | `false`.                                                |
 | `download` | File name.                   | (Sent as an attachment with this name when set.)        |
 | `token`    | [Security token](#security). | (The `X-HTTPGD-TOKEN` header can be set alternatively.) |
 
 A new size needs R to replay the plot. A plot R can not replay (recorded with `dev.control("inhibit")`, or being drawn at the moment) comes at its stored size, and if R does not start the replay within 1.5 seconds, or too many requests wait for R already, the stored plot is returned (503 with `download`). Responses at a size other than the requested one have `Cache-Control: no-store`.
+
+The response has the renderer in the `X-Httpgd-Renderer` header and its MIME type in `Content-Type`.
+
+`renderer=auto` picks `png` or `svg` (with `inline=true`: `svgp`, for pages that put the SVG into their document) for the plot, whichever a browser shows faster, as the viewer uses it. It counts what the stored plot draws, `M = markers + rects + line segments + paths + 3 * texts + vertices / 100` (glyph runs and rasters count as paths, glyph outline points as vertices), and sends PNG when `M >= 2000 + 2000 * P`, where `P` is the rendered size in megapixels (`width * height`, or the stored size when they are not given). Once a plot was sent as PNG at a requested size (or without one, at its stored size), it goes back to SVG there only below half of that; requests at other sizes do not change it. `auto` is not in the list of renderers, and without a `png` renderer (unigd built without Cairo) it is always SVG.
 
 **Note:** The HTTP API uses 0-based indexing, the R API uses 1-based indexing. The first plot is `/plot?index=0` in HTTP and `ugd_render(page = 1)` in R.
 

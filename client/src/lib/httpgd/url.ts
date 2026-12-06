@@ -7,6 +7,16 @@ export interface ConnectionParams {
   token?: string;
   allowWebsockets: boolean;
   sidebarHidden: boolean;
+  // Format of the shown plots: "auto" (SVG or PNG, whichever the server
+  // expects to show faster), "svg" or "png".
+  renderer: ViewRenderer;
+}
+
+export type ViewRenderer = "auto" | "svg" | "png";
+
+function viewRenderer(value: string | null): ViewRenderer {
+  const v = value?.toLowerCase();
+  return v === "svg" || v === "png" ? v : "auto";
 }
 
 function flag(params: URLSearchParams, names: string[], fallback: boolean) {
@@ -66,6 +76,7 @@ export function parseConnectionParams(
     token: params.get("token") || undefined,
     allowWebsockets: flag(params, ["ws", "websockets"], true),
     sidebarHidden: !flag(params, ["sidebar", "history"], true),
+    renderer: viewRenderer(params.get("renderer")),
   };
 }
 
