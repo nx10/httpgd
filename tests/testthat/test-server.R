@@ -90,8 +90,8 @@ test_that("Served SVGs import web_fonts first, escaped", {
   # the second one was replayed, not served at the stored size
   resized <- httr::content(res[[2]], as = "text", encoding = "UTF-8")
   x <- xml2::read_xml(resized)
-  expect_equal(xml2::xml_attr(x, "width"), "300.00")
-  expect_equal(xml2::xml_attr(x, "height"), "200.00")
+  expect_equal(as.numeric(xml2::xml_attr(x, "width")), 300)
+  expect_equal(as.numeric(xml2::xml_attr(x, "height")), 200)
   expect_null(httr::headers(res[[2]])[["cache-control"]])
   for (r in res) {
     expect_equal(httr::status_code(r), 200)
@@ -319,10 +319,10 @@ test_that("A plot R can not replay comes at its stored size, uncached", {
   plot(1:10)
   replayed <- get()
   expect_equal(inhibited$status, 200)
-  expect_match(inhibited$body, 'width="720.00"', fixed = TRUE)
+  expect_equal(svg_width(inhibited$body), 720)
   expect_equal(inhibited$cache, "no-store")
   expect_equal(replayed$status, 200)
-  expect_match(replayed$body, 'width="400.00"', fixed = TRUE)
+  expect_equal(svg_width(replayed$body), 400)
   expect_null(replayed$cache)
 })
 

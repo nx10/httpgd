@@ -249,3 +249,10 @@ open_hogs <- function(port, path, n = 8, count = 50) {
     con
   })
 }
+
+# Width of the root <svg> element in a response body, as a number: unigd
+# writes it as "720.00" or "720", depending on its version.
+svg_width <- function(body) {
+  m <- regmatches(body, regexpr("<svg[^>]* width=\"[0-9.]+\"", body))
+  as.numeric(sub(".*width=\"([0-9.]+)\"$", "\\1", m))
+}

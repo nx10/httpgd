@@ -50,7 +50,7 @@ test_that("the server answers while R is busy and catches up afterwards", {
   expect_equal(res$plot_new$status, 200L)
   expect_gt(res$plot_new$seconds, 0.8 * r_wait)
   expect_lt(res$plot_new$seconds, r_wait + 3)
-  expect_match(res$plot_new$body, 'width="720.00"', fixed = TRUE)
+  expect_equal(svg_width(res$plot_new$body), 720)
   expect_match(res$plot_new$body, "Cache-Control: no-store", fixed = TRUE)
   # Exports must have the requested size.
   expect_equal(res$download$status, 503L)
@@ -64,7 +64,7 @@ test_that("the server answers while R is busy and catches up afterwards", {
   expect_gt(state_upid(res$ws_msg), upid)
   expect_gt(res$ws_time, res$block_end - 0.1)
   expect_equal(res$plot_after$status, 200L)
-  expect_match(res$plot_after$body, 'width="500.00"', fixed = TRUE)
+  expect_equal(svg_width(res$plot_after$body), 500)
   expect_equal(unigd::ugd_state()$hsize, 2)
 })
 
