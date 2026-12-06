@@ -432,7 +432,14 @@ function validate(req, res, info, upidFloor) {
       if (st === 400) return req.invalid ? null : `400 for a valid request ${req.path}`;
       if (st !== 200) return `status ${st}`;
       if (req.invalid) return `200 for an invalid request ${req.path}`;
-      const r = req.renderer ?? 'svg';
+      let r = req.renderer ?? 'svg';
+      if (r === 'auto') {
+        // png, or svg (svgp with inline=true), as the header says
+        const got = res.headers['x-httpgd-renderer'];
+        if (got !== 'png' && got !== (req.inline ? 'svgp' : 'svg')) return `auto served ${got}`;
+        if (!ct.startsWith(got === 'png' ? 'image/png' : 'image/svg+xml')) return `content-type ${ct} for auto as ${got}`;
+        r = got;
+      }
       const mime = req.mime;
       if (mime && !ct.startsWith(mime.toLowerCase())) return `content-type ${ct} for renderer ${r}`;
       if (req.download && !(res.headers['content-disposition'] ?? '').startsWith('attachment')) return 'download without Content-Disposition';
@@ -540,7 +547,12 @@ function makeRequest(dev, kind) {
       const u = rnd();
       if (rs && u < 0.15) ren = 'png';
       else if (rs && u < 0.3) ren = pick(rs).id;
+      else if (u < 0.4) ren = 'auto';
       if (ren !== 'svg') q.push(`renderer=${ren}`);
+      if (ren === 'auto' && rnd() < 0.5) {
+        q.push('inline=true');
+        req.inline = true;
+      }
       req.renderer = ren;
       req.mime = rs?.find((r) => r.id === ren)?.mime ?? (ren === 'svg' ? 'image/svg+xml' : null);
       const raster = ['png', 'tiff', 'jpeg', 'bmp'].includes(ren);

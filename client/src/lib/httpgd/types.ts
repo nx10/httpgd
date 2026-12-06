@@ -40,6 +40,8 @@ export interface PlotRequest {
   width?: number;
   height?: number;
   zoom?: number;
+  // With renderer "auto": SVG as portable SVG (svgp), to inline it.
+  inline?: boolean;
   download?: string;
 }
 

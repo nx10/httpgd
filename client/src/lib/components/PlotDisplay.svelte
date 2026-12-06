@@ -1,41 +1,37 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte";
   import ImageOff from "@lucide/svelte/icons/image-off";
   import { plotsStore } from "$lib/stores/plots.svelte";
-  import { fetchPlotText, R_TIMEOUT } from "$lib/httpgd/api";
+  import { fetchPlot, R_TIMEOUT } from "$lib/httpgd/api";
   import { parseSvg } from "$lib/utils/svg";
 
   interface Props {
+    // The shown image, also when an inlined plot came as PNG.
     imageRef?: HTMLImageElement | null;
-    // SVG of the shown plot, also when it is inlined.
-    src?: string | null;
   }
 
-  let { imageRef = $bindable(null), src = $bindable(null) }: Props = $props();
+  let { imageRef = $bindable(null) }: Props = $props();
 
   let container: HTMLDivElement;
   let svgHost: HTMLDivElement | undefined = $state();
-  let width = $state(0);
-  let height = $state(0);
   let loading = $state(false);
   let failed = $state(false);
+  // CSS size of the shown image: its pixels at the devicePixelRatio it was
+  // requested for, so a plot served at its stored size keeps that size.
+  let imageSize = $state.raw<[number, number] | null>(null);
+  // Object URL of an inlined plot that came as PNG.
+  let inlineImage = $state<string | null>(null);
 
-  const plotUrl = $derived.by(() => {
-    if (width === 0 || height === 0) return null;
-    return plotsStore.getPlotImageUrl(width, height);
-  });
-
+  const plotUrl = $derived(plotsStore.mainImageUrl);
+  const inlineUrl = $derived(plotsStore.inlineUrl);
   const hasPlot = $derived(plotsStore.currentPlotId !== null);
 
-  $effect(() => {
-    src = plotUrl;
-  });
+  function setInlineImage(url: string | null) {
+    if (inlineImage) URL.revokeObjectURL(inlineImage);
+    inlineImage = url;
+  }
 
   // Inlined: page fonts apply, unlike in an image.
-  const inlineUrl = $derived.by(() => {
-    if (!plotsStore.inline || width === 0 || height === 0) return null;
-    return plotsStore.getPlotImageUrl(width, height, "svgp");
-  });
-
   $effect(() => {
     const url = inlineUrl;
     const host = svgHost;
@@ -43,18 +39,33 @@
     let stale = false;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), R_TIMEOUT);
+    const dpr = plotsStore.dpr;
     loading = true;
-    fetchPlotText(url, ctrl.signal)
+    fetchPlot(url, ctrl.signal)
       // The last plot stays until the new one is parsed.
-      .then((text) => {
+      .then((plot) => {
         if (stale) return;
-        host.replaceChildren(parseSvg(text));
+        if ("svg" in plot) {
+          const svg = parseSvg(plot.svg);
+          const w = parseFloat(svg.getAttribute("width") ?? "");
+          const h = parseFloat(svg.getAttribute("height") ?? "");
+          if (w > 0 && h > 0) {
+            svg.style.width = `${w / dpr}px`;
+            svg.style.height = `${h / dpr}px`;
+          }
+          host.replaceChildren(svg);
+          setInlineImage(null);
+        } else {
+          host.replaceChildren();
+          setInlineImage(URL.createObjectURL(plot.image));
+        }
         failed = false;
       })
       // Like a broken image; the next upid is a new URL, so it retries.
       .catch(() => {
         if (stale) return;
         host.replaceChildren();
+        setInlineImage(null);
         failed = true;
       })
       .finally(() => {
@@ -68,39 +79,91 @@
     };
   });
 
+  $effect(() => {
+    if (!plotsStore.inline) untrack(() => setInlineImage(null));
+  });
+
+  onDestroy(() => setInlineImage(null));
+
   // Every size change re-renders the plot on the server, so settle first.
   const RESIZE_DEBOUNCE = 200;
 
+  // The view in CSS and device pixels. Device pixels come from the
+  // ResizeObserver where it reports them (exact at fractional ratios),
+  // else from the CSS size.
   $effect(() => {
     if (!container) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const apply = (w: number, h: number) => {
-      width = w;
-      height = h;
-      plotsStore.viewSize = [w, h];
+    let css: [number, number] = [0, 0];
+    let device: [number, number] | null = null;
+    let applied = false;
+    const apply = () => {
+      const dpr = window.devicePixelRatio || 1;
+      const scaled = [css[0] * dpr, css[1] * dpr];
+      // The observer's device pixels, unless they are not for this ratio
+      // (also under emulated ratios, where Chrome reports the real one).
+      const exact =
+        device !== null &&
+        Math.abs(device[0] - scaled[0]) <= 1.5 &&
+        Math.abs(device[1] - scaled[1]) <= 1.5;
+      const pixels: [number, number] = exact
+        ? device!
+        : [Math.round(scaled[0]), Math.round(scaled[1])];
+      // Not a dependency of this effect.
+      untrack(() =>
+        plotsStore.setView(
+          [Math.round(css[0]), Math.round(css[1])],
+          pixels,
+          dpr,
+        ),
+      );
+      applied = pixels[0] > 0 && pixels[1] > 0;
+    };
+    const schedule = () => {
+      clearTimeout(timer);
+      if (!applied) apply();
+      else timer = setTimeout(apply, RESIZE_DEBOUNCE);
     };
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
-      const w = Math.round(entry.contentRect.width);
-      const h = Math.round(entry.contentRect.height);
-      clearTimeout(timer);
-      if (w === width && h === height) return;
-      if (width === 0 || height === 0) {
-        apply(w, h);
-      } else {
-        timer = setTimeout(() => apply(w, h), RESIZE_DEBOUNCE);
-      }
+      css = [entry.contentRect.width, entry.contentRect.height];
+      const box = entry.devicePixelContentBoxSize?.[0];
+      device = box ? [box.inlineSize, box.blockSize] : null;
+      schedule();
     });
-    observer.observe(container);
+    try {
+      observer.observe(container, { box: "device-pixel-content-box" });
+    } catch {
+      observer.observe(container);
+    }
+    // Browser zoom and moving to another screen change the ratio.
+    let query: MediaQueryList | undefined;
+    const watchRatio = () => {
+      query?.removeEventListener("change", onRatio);
+      query = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      query.addEventListener("change", onRatio);
+    };
+    const onRatio = () => {
+      watchRatio();
+      schedule();
+    };
+    watchRatio();
     return () => {
       clearTimeout(timer);
       observer.disconnect();
+      query?.removeEventListener("change", onRatio);
     };
   });
 
-  function onLoad() {
+  function onLoad(e: Event) {
     loading = false;
+    const img = e.currentTarget as HTMLImageElement;
+    const dpr = plotsStore.dpr;
+    imageSize =
+      img.naturalWidth > 0 && img.naturalHeight > 0
+        ? [img.naturalWidth / dpr, img.naturalHeight / dpr]
+        : null;
   }
 
   function onLoadStart() {
@@ -112,14 +175,27 @@
   bind:this={container}
   class="relative flex h-full w-full items-center justify-center overflow-hidden"
 >
-  {#if hasPlot && plotUrl && plotsStore.inline}
+  {#if hasPlot && inlineUrl}
     <div
       bind:this={svgHost}
       role="img"
       aria-label="Plot"
       class="inline-plot flex h-full w-full items-center justify-center transition-opacity duration-150 *:max-h-full *:max-w-full"
+      class:hidden={inlineImage !== null}
       class:opacity-80={loading}
     ></div>
+    {#if inlineImage}
+      <img
+        bind:this={imageRef}
+        src={inlineImage}
+        alt="Plot"
+        class="max-h-full max-w-full object-contain transition-opacity duration-150"
+        class:opacity-80={loading}
+        style:width={imageSize ? `${imageSize[0]}px` : null}
+        style:height={imageSize ? `${imageSize[1]}px` : null}
+        onload={onLoad}
+      />
+    {/if}
     {#if failed}
       <ImageOff
         class="absolute h-12 w-12 text-muted-foreground opacity-30"
@@ -134,6 +210,8 @@
       crossorigin="anonymous"
       class="max-h-full max-w-full object-contain transition-opacity duration-150"
       class:opacity-80={loading}
+      style:width={imageSize ? `${imageSize[0]}px` : null}
+      style:height={imageSize ? `${imageSize[1]}px` : null}
       onload={onLoad}
       onloadstart={onLoadStart}
     />

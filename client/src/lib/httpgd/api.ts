@@ -95,14 +95,19 @@ export async function fetchWebFonts(
   return res.status === 404 ? "" : res.text();
 }
 
-// A plot as text, e.g. a portable SVG to inline.
-export async function fetchPlotText(
+// A plot to inline: SVG markup, or an image (renderer "auto" may answer
+// with PNG).
+export type FetchedPlot = { svg: string } | { image: Blob };
+
+export async function fetchPlot(
   url: string,
   signal: AbortSignal,
-): Promise<string> {
+): Promise<FetchedPlot> {
   const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-  return res.text();
+  const type = res.headers.get("Content-Type") ?? "";
+  if (type.startsWith("image/svg+xml")) return { svg: await res.text() };
+  return { image: await res.blob() };
 }
 
 export async function removePlot(
@@ -141,6 +146,7 @@ export function getPlotUrl(
       Math.max(1, Math.round(req.height)).toString(),
     );
   if (req.zoom != null) url.searchParams.set("zoom", req.zoom.toString());
+  if (req.inline) url.searchParams.set("inline", "true");
   if (req.download) url.searchParams.set("download", req.download);
   if (token) url.searchParams.set("token", token);
   if (cacheStr) url.searchParams.set("c", cacheStr);

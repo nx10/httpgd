@@ -19,13 +19,13 @@ SystemRequirements: C++20
 Depends:
     R (>= 4.3.0)
 Imports: 
-    unigd (>= 0.2.0.9004)
+    unigd (>= 0.2.0.9005)
 LinkingTo:
-    unigd (>= 0.2.0.9004),
+    unigd (>= 0.2.0.9005),
     cpp11 (>= 0.5.4),
     AsioHeaders (>= 1.28.2)
 Remotes:
-    nx10/unigd
+    nx10/unigd@feat/plot-stats
 Suggests:
     testthat,
     xml2 (>= 1.0.0),

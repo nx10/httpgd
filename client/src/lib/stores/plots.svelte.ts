@@ -1,5 +1,11 @@
-import type { IdResponse, PlotsResponse, PlotId } from "$lib/httpgd/types";
+import type {
+  IdResponse,
+  PlotsResponse,
+  PlotId,
+  PlotRequest,
+} from "$lib/httpgd/types";
 import { getPlotUrl } from "$lib/httpgd/api";
+import type { ViewRenderer } from "$lib/httpgd/url";
 
 const SCALE_DEFAULT = 1.25;
 const SCALE_STEP = SCALE_DEFAULT / 12.0;
@@ -29,9 +35,15 @@ class PlotsStore {
   private thumbUpids = $state.raw<Record<PlotId, string>>({});
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
   private settleSince: number | undefined;
-  // Size of the plot view; PlotDisplay sets it with its own, so the URLs of
-  // the main image and a shared thumbnail always match.
+  // Size of the plot view in CSS pixels and in device pixels, and the
+  // devicePixelRatio. PlotDisplay sets them, so the URLs of the main image
+  // and a shared thumbnail always match. Plots are requested in device
+  // pixels, so PNGs are sharp.
   viewSize = $state.raw<[number, number]>([0, 0]);
+  viewPixels = $state.raw<[number, number]>([0, 0]);
+  dpr = $state(1);
+  // Format of shown plots (not of exports, which name theirs).
+  renderer = $state<ViewRenderer>("auto");
 
   base = "";
   token?: string;
@@ -108,11 +120,42 @@ class PlotsStore {
     }
   }
 
+  setView(size: [number, number], pixels: [number, number], dpr: number) {
+    const [w, h] = this.viewSize;
+    const [pw, ph] = this.viewPixels;
+    if (w !== size[0] || h !== size[1]) this.viewSize = size;
+    if (pw !== pixels[0] || ph !== pixels[1]) this.viewPixels = pixels;
+    this.dpr = dpr;
+  }
+
+  // Renderer of shown plots. Inlined ones need SVG as portable SVG.
+  private shown(inline: boolean): Pick<PlotRequest, "renderer" | "inline"> {
+    switch (this.renderer) {
+      case "png":
+        return { renderer: "png" };
+      case "svg":
+        return { renderer: inline ? "svgp" : "svg" };
+      default:
+        return { renderer: "auto", inline };
+    }
+  }
+
   // The main image, as PlotDisplay shows it; null when inlined.
   get mainImageUrl(): string | null {
-    const [width, height] = this.viewSize;
-    if (this.inline || width === 0 || height === 0) return null;
-    return this.getPlotImageUrl(width, height);
+    if (this.inline) return null;
+    return this.getPlotImageUrl(this.shown(false));
+  }
+
+  // The plot to inline (SVG, or an image if it comes as PNG), null when
+  // not inlined.
+  get inlineUrl(): string | null {
+    if (!this.inline) return null;
+    return this.getPlotImageUrl(this.shown(true));
+  }
+
+  // The shown plot as SVG, for downloads: never "auto", so it is SVG.
+  get svgUrl(): string | null {
+    return this.getPlotImageUrl({ renderer: "svg" });
   }
 
   // The newest plot's thumbnail, while that plot is shown as an image, shares
@@ -136,22 +179,24 @@ class PlotsStore {
   getThumbnailUrl(plotId: PlotId): string {
     return getPlotUrl(
       this.base,
-      { id: plotId },
+      { id: plotId, ...this.shown(false) },
       this.token,
       this.cacheKey(this.thumbUpids[plotId] ?? this.upid),
     );
   }
 
-  getPlotImageUrl(
-    width: number,
-    height: number,
-    renderer?: string,
+  // The current plot at the view's device pixels (zoom times
+  // devicePixelRatio), so it fills the view at the same size as at a ratio
+  // of 1.
+  private getPlotImageUrl(
+    format: Pick<PlotRequest, "renderer" | "inline">,
   ): string | null {
     const id = this.currentPlotId;
-    if (!id) return null;
+    const [width, height] = this.viewPixels;
+    if (!id || width === 0 || height === 0) return null;
     return getPlotUrl(
       this.base,
-      { id, width, height, zoom: this.zoom, renderer },
+      { id, width, height, zoom: this.zoom * this.dpr, ...format },
       this.token,
       this.cacheKey(),
     );

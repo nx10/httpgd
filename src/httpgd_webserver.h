@@ -16,6 +16,7 @@
 #include <crow.h>
 #include <crow/middlewares/cors.h>
 
+#include "httpgd_auto.h"
 #include "unigd_impl.h"
 
 namespace httpgd
@@ -139,9 +140,12 @@ class WebServer
   std::string title();
 
  private:
-  // unigd >= 0.2.0.9002 (DESCRIPTION), so API revision 1 with the *_wait
-  // calls: R does not load httpgd with an older unigd.
+  // unigd >= 0.2.0.9005 (DESCRIPTION), so API revision 2 with the *_wait
+  // calls and device_plot_stats: R does not load httpgd with an older unigd.
   unigd_api_v1* m_api = nullptr;
+  // renderer=auto: unigd has device_plot_stats and a png renderer.
+  bool m_auto_png = false;
+  autorender::Choices m_auto;
   // Set after device_attach() returns; handlers may run before that.
   std::atomic<UNIGD_HANDLE> m_ugd_handle{nullptr};
   unigd_graphics_client m_client;
@@ -190,6 +194,9 @@ class WebServer
   // t_stored_size, renders the stored size (503 for exports).
   crow::response plot_response(UNIGD_HANDLE t_handle, const crow::query_string& t_params,
                                uint32_t t_wait, bool t_stored_size, bool* t_busy);
+  // The renderer for renderer=auto: png, or svg (t_inline: svgp).
+  const char* auto_renderer(UNIGD_HANDLE t_handle, UNIGD_PLOT_ID t_id, double t_width,
+                            double t_height, double t_zoom, bool t_inline);
   crow::response remove_response(UNIGD_HANDLE t_handle,
                                  const crow::query_string& t_params);
   crow::response clear_response(UNIGD_HANDLE t_handle);

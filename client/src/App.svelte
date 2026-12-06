@@ -29,7 +29,6 @@
   const INACTIVE_DELAY = 1000;
 
   let plotImage: HTMLImageElement | null = $state(null);
-  let plotSrc: string | null = $state(null);
   let connection: Connection;
   let deviceInactiveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -40,6 +39,7 @@
   onMount(() => {
     const params = parseConnectionParams();
     plotsStore.configure(params.bases[0], params.token);
+    plotsStore.renderer = params.renderer;
 
     if (params.sidebarHidden) {
       uiStore.sidebarVisible = false;
@@ -108,17 +108,20 @@
     await connection.reconnect();
   }
 
-  // An inlined plot has no image: PNGs are drawn from the SVG as an image,
-  // which has no fonts from URLs.
+  // An inlined SVG plot has no image: PNGs are drawn from the SVG as an
+  // image, which has no fonts from URLs.
   function shownImage(): HTMLImageElement | Promise<HTMLImageElement> | null {
     if (plotImage) return plotImage;
-    return plotSrc ? loadImage(plotSrc) : null;
+    const src = plotsStore.svgUrl;
+    return src ? loadImage(src) : null;
   }
 
+  // Asks for SVG: the shown plot may be a PNG.
   async function handleDownloadSVG() {
-    if (!plotSrc) return;
+    const src = plotsStore.svgUrl;
+    if (!src) return;
     try {
-      await downloadImgSVG(plotSrc, "plot.svg");
+      await downloadImgSVG(src, "plot.svg");
     } catch {
       uiStore.showToast("Failed to download SVG", "error");
     }
@@ -205,7 +208,7 @@
         onremove={handleRemove}
         onclear={handleClear}
       />
-      <PlotDisplay bind:imageRef={plotImage} bind:src={plotSrc} />
+      <PlotDisplay bind:imageRef={plotImage} />
       {#if connectionStore.showInactive && !uiStore.sidebarVisible}
         <!-- The sidebar banner is hidden with the sidebar. -->
         <div
