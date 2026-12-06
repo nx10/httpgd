@@ -14,9 +14,15 @@ test_that("WebSocket requires the token, also under a path prefix", {
   on.exit(dev.off())
   port <- hgd_details()$port
   query <- paste0("?token=", tok)
+  expect_refused <- function(...) {
+    con <- ws_open(port, ...)
+    if (!is.null(con)) close(con)
+    expect_null(con, info = paste(...))
+  }
+  expect_equal(hgd_details()$token, tok)
   for (path in c("/", "/absproxy/8888/", "/x/y/", "/httpgd/")) {
-    expect_null(ws_open(port, path = path), info = path)
-    expect_null(ws_open(port, "?token=xyz321", path = path), info = path)
+    expect_refused(path = path)
+    expect_refused("?token=xyz321", path = path)
     for (con in list(
       ws_open(port, query, path = path),
       ws_open(port, headers = paste0("X-HTTPGD-TOKEN: ", tok), path = path)
@@ -26,7 +32,7 @@ test_that("WebSocket requires the token, also under a path prefix", {
     }
   }
   # A route is not a prefix.
-  expect_null(ws_open(port, query, path = "/live/"))
+  expect_refused(query, path = "/live/")
   # Clients under a prefix get the notifications.
   con <- ws_open(port, query, path = "/absproxy/8888/", timeout = 2)
   expect_false(is.null(con))

@@ -1,5 +1,6 @@
-# HTTP handling of the vendored Crow (patches 11 to 16 in src/lib/VENDOR.md):
-# keep-alive, pipelining, HEAD, CORS preflights and clients that do not read.
+# HTTP handling of the vendored Crow (patches 11, 12, 13 and 15 in
+# src/lib/VENDOR.md): keep-alive, pipelining, HEAD, CORS preflights and
+# clients that do not read.
 
 test_that("keep-alive connections serve several requests", {
   skip_on_cran()
@@ -161,7 +162,6 @@ test_that("pipelined requests are answered in order on one connection", {
   expect_match(second$body, "upid", fixed = TRUE)
   expect_match(third$body, "version", fixed = TRUE)
 })
-
 
 test_that("a HEAD response has no body, also an error response", {
   skip_on_cran()

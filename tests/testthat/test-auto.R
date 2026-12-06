@@ -74,6 +74,26 @@ test_that("a plot shown as PNG stays PNG a bit below the threshold", {
   expect_equal(fetch_auto(id = a)$renderer, "png")
 })
 
+test_that("auto counts device pixels and keeps a choice per size", {
+  skip_on_cran()
+  skip_if_no_server_deps()
+  skip_if_not(has_png_renderer())
+  # Requests at the stored size need no replay.
+  hgd(token = FALSE, silent = TRUE, width = 1600, height = 1200)
+  on.exit(dev.off())
+  # Same CSS size: zoom 2 has four times the device pixels, which puts 9500
+  # points from far above the threshold to far below it.
+  p <- points_plot(9500)
+  expect_equal(fetch_auto(id = p, width = 1600, height = 1200)$renderer, "png")
+  zoomed <- fetch_auto(id = p, width = 3200, height = 2400, zoom = 2)
+  expect_equal(zoomed$renderer, "svg")
+  # 4000 points are PNG as a 200 x 150 thumbnail and SVG at 1600 x 1200 (in
+  # the hysteresis band): the thumbnail's choice must not carry over.
+  q <- points_plot(4000)
+  expect_equal(fetch_auto(id = q, width = 200, height = 150)$renderer, "png")
+  expect_equal(fetch_auto(id = q, width = 1600, height = 1200)$renderer, "svg")
+})
+
 test_that("a plot R draws on switches to PNG once it is large", {
   skip_on_cran()
   skip_if_no_server_deps()

@@ -188,6 +188,7 @@ test_that("Delete plot", {
   }
 
   hgd(token = FALSE, silent = TRUE)
+  on.exit(dev.off())
   for (i in seq_len(10)) {
     plot(0, main = sprintf("plot_%i", i))
   }
@@ -221,8 +222,6 @@ test_that("Delete plot", {
   # -1 is the newest plot, as hgd_url(0) requests it.
   expect_equal(status("/plot?index=-1"), 200)
   expect_equal(unigd::ugd_state()$hsize, 9)
-
-  dev.off()
 })
 
 test_that("Plot size and zoom are validated", {
