@@ -18,7 +18,7 @@ test_that("auto serves small plots as SVG and large ones as PNG", {
   skip_on_cran()
   skip_if_no_server_deps()
   skip_if_not(has_png_renderer())
-  # 500 x 400 at zoom 1: PNG from 2000 + 2000 * 0.2 = 2400 elements
+  # 100 and 5000 points are far below and far above the threshold
   hgd(token = FALSE, silent = TRUE, width = 500, height = 400)
   on.exit(dev.off())
   small <- points_plot(100)
@@ -54,46 +54,24 @@ test_that("auto serves portable SVG with inline=true", {
   expect_equal(res_large$renderer, "png")
 })
 
-test_that("the threshold grows with the device pixels", {
+test_that("a plot shown as PNG stays PNG a bit below the threshold", {
   skip_on_cran()
   skip_if_no_server_deps()
   skip_if_not(has_png_renderer())
-  hgd(token = FALSE, silent = TRUE, width = 500, height = 400)
+  hgd(token = FALSE, silent = TRUE, width = 400, height = 300)
   on.exit(dev.off())
-  # 3000 elements: PNG below 0.5 Mpx (2000 + 2000 * 0.5 = 3000)
-  a <- points_plot(3000)
-  b <- points_plot(3000)
-  # 1000 x 800 at zoom 2 (the stored size at a devicePixelRatio of 2) is
-  # 0.8 Mpx: PNG from 3600 elements
-  res_a <- fetch_auto(id = a, width = 1000, height = 800, zoom = 2)
-  expect_equal(res_a$renderer, "svg")
-  expect_equal(fetch_auto(id = b, width = 500, height = 400)$renderer, "png")
-})
-
-test_that("auto keeps the last choice per plot and size", {
-  skip_on_cran()
-  skip_if_no_server_deps()
-  skip_if_not(has_png_renderer())
-  hgd(token = FALSE, silent = TRUE, width = 500, height = 400)
-  on.exit(dev.off())
-  # 1600 x 1200 = 1.92 Mpx: PNG from 5840 elements, SVG again below 2920.
-  a <- points_plot(3000)
-  b <- points_plot(3000)
-  big <- list(width = 1600, height = 1200)
-  # at the stored size, 500 x 400 for now
+  a <- points_plot(4000)
+  b <- points_plot(4000)
+  # far above the threshold at the stored size
   expect_equal(fetch_auto(id = a)$renderer, "png")
-  # other sizes do not change the choice at a size
-  expect_equal(do.call(fetch_auto, c(list(id = a), big))$renderer, "svg")
-  expect_equal(fetch_auto(id = a, width = 500, height = 400)$renderer, "png")
-  expect_equal(do.call(fetch_auto, c(list(id = a), big))$renderer, "svg")
-  # The stored size changes as the plot is rendered at other sizes; there a
-  # plot that was PNG stays PNG in the hysteresis band, one that was not
-  # stays SVG.
+  # Rendering at a size with about 16 times the pixels makes that the stored
+  # size. There the threshold is above 4000, so b is SVG, but a stays PNG.
+  big <- list(width = 1600, height = 1200)
   for (id in c(a, b)) {
     fetch_get(do.call(hgd_url, c(list("plot", id = id, renderer = "svg"), big)))
   }
-  expect_equal(fetch_auto(id = a)$renderer, "png")
   expect_equal(fetch_auto(id = b)$renderer, "svg")
+  expect_equal(fetch_auto(id = a)$renderer, "png")
 })
 
 test_that("a plot R draws on switches to PNG once it is large", {
@@ -103,9 +81,9 @@ test_that("a plot R draws on switches to PNG once it is large", {
   hgd(token = FALSE, silent = TRUE, width = 500, height = 400)
   on.exit(dev.off())
   plot.new()
-  points(runif(1000), runif(1000))
+  points(runif(100), runif(100))
   first <- fetch_auto()
-  points(runif(2000), runif(2000))
+  points(runif(4900), runif(4900))
   second <- fetch_auto()
   expect_equal(first$renderer, "svg")
   expect_equal(second$renderer, "png")

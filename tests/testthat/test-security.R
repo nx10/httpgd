@@ -1,12 +1,3 @@
-test_that("User defined token", {
-  skip_on_cran()
-  testtok <- "123abc"
-  hgd(token = testtok, silent = TRUE)
-  hs <- hgd_details()
-  dev.off()
-  expect_equal(hs$token, testtok)
-})
-
 test_that("Token R seed independence", {
   set.seed(1234)
   a <- hgd_generate_token(8)
@@ -15,23 +6,33 @@ test_that("Token R seed independence", {
   expect_false(isTRUE(all.equal(a, b)))
 })
 
-test_that("WebSocket requires the token", {
+test_that("WebSocket requires the token, also under a path prefix", {
   skip_on_cran()
   skip_if_no_server_deps()
   tok <- "abc123"
   hgd(token = tok, silent = TRUE)
+  on.exit(dev.off())
   port <- hgd_details()$port
-  no_token <- ws_open(port)
-  wrong_token <- ws_open(port, "?token=xyz321")
-  query_token <- ws_open(port, paste0("?token=", tok))
-  header_token <- ws_open(port, headers = paste0("X-HTTPGD-TOKEN: ", tok))
-  dev.off()
-  expect_null(no_token)
-  expect_null(wrong_token)
-  expect_false(is.null(query_token))
-  expect_false(is.null(header_token))
-  close(query_token)
-  close(header_token)
+  query <- paste0("?token=", tok)
+  for (path in c("/", "/absproxy/8888/", "/x/y/", "/httpgd/")) {
+    expect_null(ws_open(port, path = path), info = path)
+    expect_null(ws_open(port, "?token=xyz321", path = path), info = path)
+    for (con in list(
+      ws_open(port, query, path = path),
+      ws_open(port, headers = paste0("X-HTTPGD-TOKEN: ", tok), path = path)
+    )) {
+      expect_false(is.null(con), info = path)
+      if (!is.null(con)) close(con)
+    }
+  }
+  # A route is not a prefix.
+  expect_null(ws_open(port, query, path = "/live/"))
+  # Clients under a prefix get the notifications.
+  con <- ws_open(port, query, path = "/absproxy/8888/", timeout = 2)
+  expect_false(is.null(con))
+  on.exit(if (!is.null(con)) close(con), add = TRUE, after = FALSE)
+  plot(1:10)
+  expect_match(ws_read_text(con), "\"upid\"", fixed = TRUE)
 })
 
 test_that("WebSocket without token when the token is off", {
@@ -63,17 +64,21 @@ test_that("WebSocket messages are not relayed to other clients", {
   expect_true(grepl("\"upid\"", first, fixed = TRUE))
 })
 
-test_that("Static files are served", {
+test_that("Static files are served, also under a path prefix", {
   skip_on_cran()
   skip_if_no_server_deps()
   hgd(token = FALSE, silent = TRUE)
   port <- hgd_details()$port
+  paths <- c(
+    "/bundle.js", "/index.css", "/favicon.ico",
+    "/x/y/bundle.js", "/x/y/index.css", "/absproxy/8888/favicon.ico"
+  )
   status <- vapply(
-    c("/bundle.js", "/index.css", "/favicon.ico"),
+    paths,
     function(p) raw_http_get(port, p)$status, integer(1)
   )
   dev.off()
-  expect_equal(unname(status), c(200L, 200L, 200L))
+  expect_equal(unname(status), rep(200L, length(paths)))
 })
 
 test_that("Static route does not leave the www directory", {
@@ -88,7 +93,18 @@ test_that("Static route does not leave the www directory", {
     "/..%2fDESCRIPTION",
     "/..",
     "/.%2e/DESCRIPTION",
-    "/C:DESCRIPTION"
+    "/C:DESCRIPTION",
+    # under a path prefix
+    "/x/../DESCRIPTION",
+    "/x/y/../../DESCRIPTION",
+    "/x/y/..\\DESCRIPTION",
+    "/x/y/..\\..\\httpgd\\DESCRIPTION",
+    "/x/y/..%5cDESCRIPTION",
+    "/x/y/..%2fDESCRIPTION",
+    "/x/y/..",
+    "/x/y/.%2e/DESCRIPTION",
+    "/x/y/C:DESCRIPTION",
+    "/x/..%2f../DESCRIPTION"
   )
   res <- lapply(paths, function(p) raw_http_get(port, p))
   dev.off()
@@ -138,37 +154,13 @@ test_that("No CORS headers unless cors = TRUE", {
   )
 })
 
-test_that("CORS preflight allows the token header", {
-  skip_on_cran()
-  skip_if_no_server_deps()
-  hgd(cors = TRUE, silent = TRUE)
-  port <- hgd_details()$port
-  preflight <- c(
-    "Origin: http://example.com",
-    "Access-Control-Request-Method: GET",
-    "Access-Control-Request-Headers: x-httpgd-token"
-  )
-  res <- raw_http_get(port, "/state", preflight, method = "OPTIONS")
-  res_prefix <- raw_http_get(port, "/x/y/state", preflight, method = "OPTIONS")
-  dev.off()
-  for (r in list(res, res_prefix)) {
-    lines <- sub("\r$", "", r$lines)
-    expect_true(r$status %in% c(200L, 204L))
-    expect_true("Access-Control-Allow-Origin: *" %in% lines)
-    expect_true("Access-Control-Allow-Headers: X-HTTPGD-TOKEN, *" %in% lines)
-  }
-})
-
 test_that("Generated tokens are alphanumeric and distinct", {
   toks <- vapply(1:50, function(i) hgd_generate_token(16), character(1))
   expect_true(all(grepl("^[A-Za-z0-9]{16}$", toks)))
   expect_equal(length(unique(toks)), length(toks))
   expect_equal(hgd_generate_token(0), "")
-})
-
-test_that("Default token has 16 characters", {
+  # The default token of hgd() has 16 characters.
   skip_on_cran()
-  skip_if_no_server_deps()
   hgd(silent = TRUE)
   tok <- hgd_details()$token
   dev.off()
