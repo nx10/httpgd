@@ -172,7 +172,12 @@ directory.
 1. Download the release from https://github.com/CrowCpp/Crow/releases
 2. Replace contents of `src/lib/crow/` with `include/crow/` from the release.
    Not vendored (never included): `middlewares/cookie_parser.h`,
-   `middlewares/session.h`, `middlewares/utf-8.h`.
-3. Update `src/lib/crow.h` if new headers were added
-4. Re-apply the patches listed above (check if upstream has fixed any)
-5. Build and run `R CMD check` - look for new warnings or the `std::cerr` NOTE
+   `middlewares/session.h`, `middlewares/utf-8.h`, `multipart.h`,
+   `multipart_view.h`, and the umbrella header `include/crow.h` (it only
+   includes the other headers, among them the two multipart ones). httpgd
+   includes `crow/app.h`, `crow/json.h` and `crow/middlewares/cors.h`
+   directly. Check that no vendored header of the new release includes an
+   omitted one (`grep -rn '#include "crow/' src/lib/crow`); if one does,
+   vendor it too.
+3. Re-apply the patches listed above (check if upstream has fixed any)
+4. Build and run `R CMD check` - look for new warnings or the `std::cerr` NOTE

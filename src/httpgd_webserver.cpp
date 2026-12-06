@@ -18,7 +18,8 @@
 #include <utility>
 #include <vector>
 
-#include <crow.h>
+#include <crow/app.h>
+#include <crow/json.h>
 #include <fmt/format.h>
 
 #include "httpgd_version.h"
