@@ -1,5 +1,4 @@
-#ifndef __UNIGD_HTTPGD_WEBSERVER_H__
-#define __UNIGD_HTTPGD_WEBSERVER_H__
+#pragma once
 
 #include <atomic>
 #include <condition_variable>
@@ -29,22 +28,17 @@ struct HttpgdServerConfig
   int port;
   std::string wwwpath;
   bool cors;
-  bool use_token;
   std::string token;
-  bool record_history;
-  bool silent;
   std::string id;
   std::string title;
   std::string web_fonts_css;
 };
 
+// Drops Crow's log messages: no console output from compiled code (CRAN).
 class HttpgdLogHandler : public crow::ILogHandler
 {
  public:
-  void log(std::string message, crow::LogLevel level) override;
-
- private:
-  static std::string timestamp();
+  void log(std::string, crow::LogLevel) override {}
 };
 
 class WebServer
@@ -126,7 +120,6 @@ class WebServer
   // be left running; the object must then be leaked, not deleted.
   bool shutdown();
 
-  void device_start();
   void device_close();
   void device_state_change();
 
@@ -134,7 +127,6 @@ class WebServer
   const HttpgdServerConfig& get_config();
 
   unsigned short port();
-  void broadcast_state(const unigd_device_state& state);
 
   void set_title(const std::string& t_title);
   std::string title();
@@ -190,6 +182,7 @@ class WebServer
   TaskPool m_r_tasks{R_TASK_THREADS, R_TASKS_QUEUED_MAX};
 
   crow::json::wvalue state_json(const unigd_device_state& state);
+  void broadcast_state(const unigd_device_state& state);
   // t_wait 0: never waits for R; *t_busy is set if R is needed. With
   // t_stored_size, renders the stored size (503 for exports).
   crow::response plot_response(UNIGD_HANDLE t_handle, const crow::query_string& t_params,
@@ -216,5 +209,3 @@ class WebServer
 };
 }  // namespace web
 }  // namespace httpgd
-
-#endif /* __UNIGD_HTTPGD_WEBSERVER_H__ */

@@ -1,5 +1,4 @@
-#ifndef __UNIGD_HTTPGD_AUTO_H__
-#define __UNIGD_HTTPGD_AUTO_H__
+#pragma once
 
 #include <cstddef>
 #include <map>
@@ -95,5 +94,3 @@ class Choices
 };
 }  // namespace autorender
 }  // namespace httpgd
-
-#endif /* __UNIGD_HTTPGD_AUTO_H__ */

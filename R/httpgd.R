@@ -145,7 +145,6 @@ hgd_attach <- function(which = dev.cur(),
     port,
     cors,
     tok,
-    silent,
     wwwpath = system.file("www", package = "httpgd"),
     title = title,
     web_fonts_css = web_fonts_css

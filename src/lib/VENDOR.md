@@ -8,45 +8,47 @@
 
 ### Patches applied on top of upstream
 
-1. **logging.h:65** - Commented out `std::cerr` in `CerrLogHandler::log()`.
+1. **logging.h `CerrLogHandler::log()`** - Commented out `std::cerr`.
    CRAN policy forbids writing to stderr from compiled code. httpgd sets a
    custom log handler (`HttpgdLogHandler`) so this default is never used.
 
-2. **common.h:236-248** - Commented out `std::cerr` calls in
-   `routing_params::debug_print()`. Same CRAN policy reason.
+2. **common.h `routing_params::debug_print()`** - Commented out the
+   `std::cerr` calls. Same CRAN policy reason.
 
-3. **http_parser_merged.h:1932-1934** - Removed read of potentially
-   uninitialized `parser->data` in `http_parser_init()`. GCC 14 warns about
-   reading `parser->data` before the struct is initialized; replaced with
-   `memset` + `parser->data = NULL`.
+3. **http_parser_merged.h `http_parser_init()`** - Removed read of
+   potentially uninitialized `parser->data`. GCC 14 warns about reading
+   `parser->data` before the struct is initialized; replaced with `memset` +
+   `parser->data = NULL`.
 
-4. **common.h:350** - Removed space in literal operator declaration
-   `operator"" _method` → `operator""_method`. Clang 20 warns about this
-   (`-Wdeprecated-literal-operator`); the spaced form is deprecated in C++23.
+4. **common.h `operator""_method`** - Removed space in literal operator
+   declaration `operator"" _method` → `operator""_method`. Clang 20 warns
+   about this (`-Wdeprecated-literal-operator`); the spaced form is
+   deprecated in C++23.
 
-5. **middlewares/cors.h:101** - Changed `CORSRules() = delete` to
+5. **middlewares/cors.h `CORSRules()`** - Changed `CORSRules() = delete` to
    `CORSRules() : handler_(nullptr) {}`. Clang 21 requires `CORSHandler` to be
    default-constructible for `std::tuple` member initialization in `Crow()`.
 
-6. **app.h:212** - Added explicit `middlewares_()` initialization in the
-   `Crow()` default constructor. Clang 21 errors when a member of type
+6. **app.h `Crow()`** - Added explicit `middlewares_()` initialization in the
+   default constructor. Clang 21 errors when a member of type
    `std::tuple<Middlewares...>` is not explicitly initialized in the
    constructor.
 
-7. **http_server.h:63** - `Server` constructor opens, binds and listens on
+7. **http_server.h `Server()`** - The constructor opens, binds and listens on
    the acceptor itself and uses `SO_EXCLUSIVEADDRUSE` on Windows instead of
    asio's default `SO_REUSEADDR`, which on Windows lets a second server bind
    a port that is already in use. Other platforms keep `SO_REUSEADDR`.
 
-8. **app.h:233-246, 790** - Added `Crow::url_rewrite()`, a function that
-   `handle_initial()` applies to `req.url` before routing. Crow picks the route
-   as soon as the URL is parsed, before any middleware runs, so middleware
-   cannot rewrite it. The rewritten url is used for routing, WebSocket upgrades
+8. **app.h `url_rewrite()`, `handle_initial()`** - Added
+   `Crow::url_rewrite()`, a function (member `url_rewrite_`) that
+   `handle_initial()` applies to `req.url` before routing. Crow picks the
+   route as soon as the URL is parsed, before any middleware runs, so
+   middleware cannot rewrite it. The rewritten url is used for routing, WebSocket upgrades
    and middleware; `req.raw_url` keeps the original. httpgd uses it to route
    requests from reverse proxies that keep their path prefix
    (`strip_path_prefix()` in `src/httpgd_webserver.cpp`).
 
-9. **parser.h:34-40** - `on_url()` routes only the complete URL. The parser
+9. **parser.h `on_url()`** - Routes only the complete URL. The parser
    also calls it with a partial URL at the end of every read, and Crow routed
    each part, so a request line split across reads could get a 404 for its
    first part (more likely with a path prefix). The query start `qs_point` is
@@ -168,7 +170,9 @@ directory.
 ### How to update
 
 1. Download the release from https://github.com/CrowCpp/Crow/releases
-2. Replace contents of `src/lib/crow/` with `include/crow/` from the release
+2. Replace contents of `src/lib/crow/` with `include/crow/` from the release.
+   Not vendored (never included): `middlewares/cookie_parser.h`,
+   `middlewares/session.h`, `middlewares/utf-8.h`.
 3. Update `src/lib/crow.h` if new headers were added
 4. Re-apply the patches listed above (check if upstream has fixed any)
 5. Build and run `R CMD check` - look for new warnings or the `std::cerr` NOTE

@@ -6,12 +6,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <compat/optional.hpp>
 #include <condition_variable>
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <sys/stat.h>
 #include <utility>
 #include <vector>
@@ -20,7 +21,6 @@
 #include <fmt/format.h>
 
 #include "httpgd_version.h"
-#include "optional_lex.h"
 
 namespace httpgd
 {
@@ -37,12 +37,8 @@ constexpr long long PLOT_AREA_MAX = 50000000;
 constexpr double PLOT_ZOOM_MIN = 0.01;
 constexpr double PLOT_ZOOM_MAX = 100;
 
-// How long a request waits for R's main thread to start a re-render, remove
-// or clear; a started call is always waited for. Busy R on Windows still runs
-// tasks every so often (measured: ~0.5 s in Sys.sleep(), ~1 s in a curl
-// download). Busy R elsewhere (a long computation, or an event loop that runs
-// no input handlers, like Rserve's) may not do so for minutes: the viewer
-// then gets the stored plot.
+// How long a request waits for R to start a call; a started call is always
+// waited for.
 constexpr uint32_t R_WAIT_MS = 1500;
 constexpr std::uint16_t REQUEST_WORKERS = 4;
 constexpr const char* R_BUSY_MESSAGE =
@@ -59,10 +55,70 @@ crow::response closing_response()
                         "The device is closing.");
 }
 
-inline crow::json::wvalue device_state_json(const unigd_device_state& state)
+// Query parameters: nullopt if absent or invalid.
+std::optional<int> param_int(const char* t_param)
 {
-  return crow::json::wvalue(
-      {{"upid", state.upid}, {"hsize", state.hsize}, {"active", state.active}});
+  if (t_param == nullptr)
+  {
+    return std::nullopt;
+  }
+  try
+  {
+    return std::stoi(t_param);
+  }
+  catch (const std::logic_error&)
+  {
+    return std::nullopt;
+  }
+}
+
+std::optional<UNIGD_PLOT_ID> param_id(const char* t_param)
+{
+  if (t_param == nullptr)
+  {
+    return std::nullopt;
+  }
+  try
+  {
+    return static_cast<UNIGD_PLOT_ID>(std::stoul(t_param));
+  }
+  catch (const std::logic_error&)
+  {
+    return std::nullopt;
+  }
+}
+
+std::optional<double> param_double(const char* t_param)
+{
+  if (t_param == nullptr)
+  {
+    return std::nullopt;
+  }
+  try
+  {
+    return std::stod(t_param);
+  }
+  catch (const std::logic_error&)
+  {
+    return std::nullopt;
+  }
+}
+
+std::optional<bool> param_bool(const char* t_param)
+{
+  if (t_param == nullptr)
+  {
+    return std::nullopt;
+  }
+  if (std::strcmp(t_param, "true") == 0)
+  {
+    return true;
+  }
+  if (std::strcmp(t_param, "false") == 0)
+  {
+    return false;
+  }
+  return std::nullopt;
 }
 
 struct plot_return : public crow::returnable
@@ -77,28 +133,23 @@ struct plot_return : public crow::returnable
   {
   }
 
-  ~plot_return() = default;
-
  private:
   const unigd_render_access m_render;
 };
 
-inline std::experimental::optional<UNIGD_PLOT_ID> req_find_id(
-    unigd_api_v1* api, UNIGD_HANDLE ugd_handle, const crow::query_string& params)
+inline std::optional<UNIGD_PLOT_ID> req_find_id(unigd_api_v1* api,
+                                                UNIGD_HANDLE ugd_handle,
+                                                const crow::query_string& params)
 {
-  if (!api)
-  {
-    return std::experimental::nullopt;
-  }
-  const auto p_id = param_to<UNIGD_PLOT_ID>(params.get("id"));
-  const auto p_index = param_to<UNIGD_PLOT_ID>(params.get("index"));
+  const auto p_id = param_id(params.get("id"));
+  const auto p_index = param_id(params.get("index"));
   if (!p_id && !p_index)
   {
-    return std::experimental::nullopt;
+    return std::nullopt;
   }
 
   // Check the id exists; unigd treats unknown ids as the last plot
-  std::experimental::optional<UNIGD_PLOT_ID> re = std::experimental::nullopt;
+  std::optional<UNIGD_PLOT_ID> re = std::nullopt;
   unigd_find_results qr;
   const auto handle = p_id ? api->device_plots_find(ugd_handle, 0, 0, &qr)
                            : api->device_plots_find(ugd_handle, *p_index, 1, &qr);
@@ -115,10 +166,9 @@ inline std::experimental::optional<UNIGD_PLOT_ID> req_find_id(
 }
 
 // The newest plot's id, so that a request renders and probes the same plot.
-inline std::experimental::optional<UNIGD_PLOT_ID> newest_id(unigd_api_v1* api,
-                                                            UNIGD_HANDLE ugd_handle)
+inline std::optional<UNIGD_PLOT_ID> newest_id(unigd_api_v1* api, UNIGD_HANDLE ugd_handle)
 {
-  std::experimental::optional<UNIGD_PLOT_ID> re = std::experimental::nullopt;
+  std::optional<UNIGD_PLOT_ID> re = std::nullopt;
   unigd_find_results qr;
   const auto handle = api->device_plots_find(ugd_handle, -1, 1, &qr);
   if (qr.size > 0)
@@ -281,72 +331,21 @@ bool equal_constant_time(const std::string& a, const std::string& b)
 
 }  // namespace
 
-void HttpgdLogHandler::log(std::string message, crow::LogLevel level)
-{
-  std::string prefix;
-  switch (level)
-  {
-    case crow::LogLevel::Debug:
-      prefix = "DEBUG   ";
-      break;
-    case crow::LogLevel::Info:
-      prefix = "INFO    ";
-      break;
-    case crow::LogLevel::Warning:
-      prefix = "WARNING ";
-      break;
-    case crow::LogLevel::Error:
-      prefix = "ERROR   ";
-      break;
-    case crow::LogLevel::Critical:
-      prefix = "CRITICAL";
-      break;
-  }
-  // if (m_api)
-  //     m_api->log(std::string("(") + timestamp() + std::string(") [") + prefix +
-  //     std::string("] ") + message);
-}
-
-std::string HttpgdLogHandler::timestamp()
-{
-  char date[32];
-  time_t t = time(0);
-
-  tm my_tm;
-
-#if defined(_MSC_VER) || defined(__MINGW32__)
-#ifdef CROW_USE_LOCALTIMEZONE
-  localtime_s(&my_tm, &t);
-#else
-  gmtime_s(&my_tm, &t);
-#endif
-#else
-#ifdef CROW_USE_LOCALTIMEZONE
-  localtime_r(&t, &my_tm);
-#else
-  gmtime_r(&t, &my_tm);
-#endif
-#endif
-
-  size_t sz = strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", &my_tm);
-  return std::string(date, date + sz);
-}
-
 bool WebServer::TokenGuard::valid(const crow::request& req) const
 {
   if (!m_use_token)
   {
     return true;
   }
-  std::experimental::optional<std::string> user_token = std::experimental::nullopt;
+  std::optional<std::string> user_token = std::nullopt;
   const auto f_header_token = req.headers.find("X-HTTPGD-TOKEN");
   if (f_header_token != req.headers.end())
   {
     user_token = f_header_token->second;
   }
-  else
+  else if (const char* q_token = req.url_params.get("token"))
   {
-    user_token = param_to<std::string>(req.url_params.get("token"));
+    user_token = q_token;
   }
   return user_token && equal_constant_time(*user_token, m_token);
 }
@@ -383,10 +382,8 @@ WebServer::WebServer(const HttpgdServerConfig& t_conf)
   {
     static_cast<WebServer*>(client_data)->device_close();
   };
-  m_client.start = [](void* client_data)
-  {
-    static_cast<WebServer*>(client_data)->device_start();
-  };
+  // Started before attaching, so bind failures leave no client attached.
+  m_client.start = [](void*) {};
   m_client.state_change = [](void* client_data)
   {
     static_cast<WebServer*>(client_data)->device_state_change();
@@ -396,13 +393,10 @@ WebServer::WebServer(const HttpgdServerConfig& t_conf)
     return HTTPGD_CLIENT_INFO;
   };
 
-  if (m_api && ugd::api_revision >= 2)
-  {
-    unigd_renderer_info png;
-    const auto png_handle = m_api->renderers_find("png", &png);
-    m_auto_png = png_handle != nullptr;
-    m_api->renderers_find_destroy(png_handle);
-  }
+  unigd_renderer_info png;
+  const auto png_handle = m_api->renderers_find("png", &png);
+  m_auto_png = png_handle != nullptr;
+  m_api->renderers_find_destroy(png_handle);
 }
 
 bool WebServer::start()
@@ -470,7 +464,8 @@ void WebServer::set_title(const std::string& t_title)
 
 crow::json::wvalue WebServer::state_json(const unigd_device_state& state)
 {
-  auto json = device_state_json(state);
+  crow::json::wvalue json(
+      {{"upid", state.upid}, {"hsize", state.hsize}, {"active", state.active}});
   json["title"] = title();
   json["id"] = m_conf.id;
   return json;
@@ -480,12 +475,6 @@ unsigned short WebServer::port()
 {
   // Attached servers have started already (see start()).
   return m_running ? m_app.port() : 0;
-}
-
-void WebServer::device_start()
-{
-  // The server is started before attaching, so bind failures are reported
-  // without leaving a client attached to the device.
 }
 
 void WebServer::setup()
@@ -503,16 +492,12 @@ void WebServer::setup()
 
   m_app.url_rewrite([this](std::string& url) { strip_path_prefix(url, m_conf.wwwpath); });
 
-  if (m_conf.use_token)
+  if (!m_conf.token.empty())
   {
     auto& middle = m_app.get_middleware<TokenGuard>();
     middle.m_use_token = true;
     middle.m_token = m_conf.token;
   }
-
-  // CROW_ROUTE(m_app, "/")
-  // ([]()
-  //  { return "httpgd server is running!"; });
 
   CROW_ROUTE(m_app, "/live")
       .CROW_MIDDLEWARES(m_app, TokenGuard)(
@@ -532,12 +517,8 @@ void WebServer::setup()
             {
               return crow::response(crow::status::SERVICE_UNAVAILABLE);
             }
-            if (m_api)
-            {
-              const auto state = m_api->device_state(call.handle());
-              return crow::response(state_json(state));
-            }
-            return crow::response(crow::status::NOT_FOUND);
+            const auto state = m_api->device_state(call.handle());
+            return crow::response(state_json(state));
           });
 
   CROW_ROUTE(m_app, "/renderers")
@@ -545,28 +526,24 @@ void WebServer::setup()
           [&]()
           {
             unigd_renderers_list renderers;
-            if (m_api)
+            auto renderers_handle = m_api->renderers(&renderers);
+
+            std::vector<crow::json::wvalue> a;
+            a.reserve(renderers.size);
+            for (uint64_t i = 0; i < renderers.size; ++i)
             {
-              auto renderers_handle = m_api->renderers(&renderers);
-
-              std::vector<crow::json::wvalue> a;
-              a.reserve(renderers.size);
-              for (uint64_t i = 0; i < renderers.size; ++i)
-              {
-                const auto& ren = renderers.entries[i];
-                a.push_back(crow::json::wvalue({{"id", ren.id},
-                                                {"mime", ren.mime},
-                                                {"ext", ren.fileext},
-                                                {"name", ren.name},
-                                                {"type", ren.type},
-                                                {"bin", !ren.text},
-                                                {"descr", ren.description}}));
-              }
-
-              m_api->renderers_destroy(renderers_handle);
-              return crow::response(crow::json::wvalue({{"renderers", a}}));
+              const auto& ren = renderers.entries[i];
+              a.push_back(crow::json::wvalue({{"id", ren.id},
+                                              {"mime", ren.mime},
+                                              {"ext", ren.fileext},
+                                              {"name", ren.name},
+                                              {"type", ren.type},
+                                              {"bin", !ren.text},
+                                              {"descr", ren.description}}));
             }
-            return crow::response(crow::status::NOT_FOUND);
+
+            m_api->renderers_destroy(renderers_handle);
+            return crow::response(crow::json::wvalue({{"renderers", a}}));
           });
 
   CROW_ROUTE(m_app, "/plots")
@@ -578,30 +555,26 @@ void WebServer::setup()
             {
               return crow::response(crow::status::SERVICE_UNAVAILABLE);
             }
-            const auto p_index = param_to<int>(req.url_params.get("index"));
-            const auto p_limit = param_to<int>(req.url_params.get("limit"));
+            const auto p_index = param_int(req.url_params.get("index"));
+            const auto p_limit = param_int(req.url_params.get("limit"));
 
-            if (m_api)
+            UNIGD_FIND_HANDLE find_handle;
+            unigd_find_results qr;
+            find_handle = m_api->device_plots_find(call.handle(), p_index.value_or(0),
+                                                   p_limit.value_or(0), &qr);
+
+            std::vector<crow::json::wvalue> plot_list;
+            plot_list.reserve(qr.size);
+            for (UNIGD_PLOT_INDEX i = 0; i < qr.size; ++i)
             {
-              UNIGD_FIND_HANDLE find_handle;
-              unigd_find_results qr;
-              find_handle = m_api->device_plots_find(call.handle(), p_index.value_or(0),
-                                                     p_limit.value_or(0), &qr);
-
-              std::vector<crow::json::wvalue> plot_list;
-              plot_list.reserve(qr.size);
-              for (UNIGD_PLOT_INDEX i = 0; i < qr.size; ++i)
-              {
-                plot_list.push_back(
-                    crow::json::wvalue({{"id", fmt::format("{}", qr.ids[i])}}));
-              }
-              const auto sj = state_json(qr.state);
-              m_api->device_plots_find_destroy(find_handle);
-
-              return crow::response(
-                  crow::json::wvalue({{"state", sj}, {"plots", plot_list}}));
+              plot_list.push_back(
+                  crow::json::wvalue({{"id", fmt::format("{}", qr.ids[i])}}));
             }
-            return crow::response(crow::status::NOT_FOUND);
+            const auto sj = state_json(qr.state);
+            m_api->device_plots_find_destroy(find_handle);
+
+            return crow::response(
+                crow::json::wvalue({{"state", sj}, {"plots", plot_list}}));
           });
 
   // A new plot size, remove and clear may wait for R's main thread: they run
@@ -651,7 +624,7 @@ void WebServer::setup()
           {
             return crow::json::wvalue({{"id", m_conf.id},
                                        {"version", "httpgd " HTTPGD_VERSION},
-                                       {"unigd", m_api ? m_api->info() : ""}});
+                                       {"unigd", m_api->info()}});
           });
 
   // Web fonts for pages that inline portable SVGs (empty without web fonts)
@@ -763,10 +736,10 @@ crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
   const char* q_width = t_params.get("width");
   const char* q_height = t_params.get("height");
   const char* q_zoom = t_params.get("zoom");
-  const auto p_width = param_to<int>(q_width);
-  const auto p_height = param_to<int>(q_height);
-  const auto p_zoom = param_to<double>(q_zoom);
-  const auto valid_size = [](const std::experimental::optional<int>& v)
+  const auto p_width = param_int(q_width);
+  const auto p_height = param_int(q_height);
+  const auto p_zoom = param_double(q_zoom);
+  const auto valid_size = [](const std::optional<int>& v)
   {
     return v && *v >= 1 && *v <= PLOT_SIZE_MAX;
   };
@@ -791,7 +764,7 @@ crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
     width = p_width.value_or(-1);
     height = p_height.value_or(-1);
   }
-  const auto p_download = param_to<const char*>(t_params.get("download"));
+  const char* p_download = t_params.get("download");
   if (t_stored_size)
   {
     if (p_download)
@@ -800,10 +773,6 @@ crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
     }
     width = -1;
     height = -1;
-  }
-  if (!m_api)
-  {
-    return crow::response(crow::status::NOT_FOUND);
   }
   auto p_found = req_find_id(m_api, t_handle, t_params);
   // No id or index selects the last plot; a given one must match
@@ -817,11 +786,12 @@ crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
   }
   // No plot at all: unigd answers 404.
   const UNIGD_PLOT_ID p_id = p_found.value_or(-1);
-  auto p_renderer = param_to<std::string>(t_params.get("renderer")).value_or("svg");
+  const char* q_renderer = t_params.get("renderer");
+  std::string p_renderer = q_renderer ? q_renderer : "svg";
   if (p_renderer == "auto")
   {
     p_renderer = auto_renderer(t_handle, p_id, width, height, zoom,
-                               param_to<bool>(t_params.get("inline")).value_or(false));
+                               param_bool(t_params.get("inline")).value_or(false));
   }
 
   unigd_renderer_info rinfo;
@@ -878,7 +848,7 @@ crow::response WebServer::plot_response(UNIGD_HANDLE t_handle,
   }
   if (p_download)
   {
-    res.add_header("Content-Disposition", content_disposition(*p_download));
+    res.add_header("Content-Disposition", content_disposition(p_download));
   }
   return res;
 }
@@ -914,7 +884,7 @@ crow::response WebServer::remove_response(UNIGD_HANDLE t_handle,
                                           const crow::query_string& t_params)
 {
   const auto p_id = req_find_id(m_api, t_handle, t_params);
-  if (!p_id || !m_api)
+  if (!p_id)
   {
     return crow::response(crow::status::NOT_FOUND);
   }
@@ -930,10 +900,6 @@ crow::response WebServer::remove_response(UNIGD_HANDLE t_handle,
 
 crow::response WebServer::clear_response(UNIGD_HANDLE t_handle)
 {
-  if (!m_api)
-  {
-    return crow::response(crow::status::INTERNAL_SERVER_ERROR);
-  }
   const auto status = m_api->device_plots_clear_wait(t_handle, R_WAIT_MS);
   if (status == UNIGD_CALL_OK)
   {
@@ -1285,7 +1251,7 @@ void WebServer::device_close()
   if (!stop_server())
   {
     // Never started, so no handler can use the device.
-    if (m_api && m_ugd_handle)
+    if (m_ugd_handle)
     {
       m_api->device_destroy(m_ugd_handle);
       m_ugd_handle = nullptr;
@@ -1319,7 +1285,7 @@ void WebServer::device_close()
     }
     m_pending.clear();
   }
-  if (m_api && m_ugd_handle)
+  if (m_ugd_handle)
   {
     m_api->device_destroy(m_ugd_handle);
   }
@@ -1328,19 +1294,16 @@ void WebServer::device_close()
 
 void WebServer::broadcast_state(const unigd_device_state& t_state)
 {
+  const auto msg = state_json(t_state).dump();
   std::lock_guard<std::mutex> _(m_mtx_update_subs);
   for (auto u : m_update_subs)
   {
-    u->send_text(state_json(t_state).dump());
+    u->send_text(msg);
   }
 }
 
 void WebServer::device_state_change()
 {
-  if (!m_api)
-  {
-    return;
-  }
   const UNIGD_HANDLE handle = m_ugd_handle;
   if (!handle)
   {
