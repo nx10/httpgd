@@ -256,3 +256,13 @@ svg_width <- function(body) {
   m <- regmatches(body, regexpr("<svg[^>]* width=\"[0-9.]+\"", body))
   as.numeric(sub(".*width=\"([0-9.]+)\"$", "\\1", m))
 }
+
+# /plot with renderer=auto (test-auto.R).
+fetch_auto <- function(...) {
+  res <- fetch_get(hgd_url("plot", renderer = "auto", ...))
+  h <- httr::headers(res)
+  list(
+    status = httr::status_code(res), type = h[["content-type"]],
+    renderer = h[["x-httpgd-renderer"]], body = httr::content(res, as = "raw")
+  )
+}

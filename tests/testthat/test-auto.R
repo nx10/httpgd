@@ -1,15 +1,6 @@
 # renderer=auto: SVG or PNG per plot by what it draws and the device pixels
 # (src/httpgd_auto.h). Plots of only points count one element per point.
 
-fetch_auto <- function(...) {
-  res <- fetch_get(hgd_url("plot", renderer = "auto", ...))
-  h <- httr::headers(res)
-  list(
-    status = httr::status_code(res), type = h[["content-type"]],
-    renderer = h[["x-httpgd-renderer"]], body = httr::content(res, as = "raw")
-  )
-}
-
 points_plot <- function(n) {
   plot.new()
   points(runif(n), runif(n))
@@ -17,7 +8,8 @@ points_plot <- function(n) {
 }
 
 is_png <- function(body) {
-  identical(body[1:8], as.raw(c(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)))
+  magic <- c(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
+  identical(body[1:8], as.raw(magic))
 }
 
 has_png_renderer <- function() "png" %in% unigd::ugd_renderers()$id
@@ -73,7 +65,8 @@ test_that("the threshold grows with the device pixels", {
   b <- points_plot(3000)
   # 1000 x 800 at zoom 2 (the stored size at a devicePixelRatio of 2) is
   # 0.8 Mpx: PNG from 3600 elements
-  expect_equal(fetch_auto(id = a, width = 1000, height = 800, zoom = 2)$renderer, "svg")
+  res_a <- fetch_auto(id = a, width = 1000, height = 800, zoom = 2)
+  expect_equal(res_a$renderer, "svg")
   expect_equal(fetch_auto(id = b, width = 500, height = 400)$renderer, "png")
 })
 
