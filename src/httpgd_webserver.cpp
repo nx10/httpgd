@@ -1,7 +1,6 @@
 
 #include "httpgd_webserver.h"
 
-#define CROW_MAIN
 #include <R_ext/Print.h>
 #include <algorithm>
 #include <chrono>
@@ -18,7 +17,8 @@
 #include <utility>
 #include <vector>
 
-#include <crow.h>
+#include <crow/app.h>
+#include <crow/json.h>
 #include <fmt/format.h>
 
 #include "httpgd_version.h"

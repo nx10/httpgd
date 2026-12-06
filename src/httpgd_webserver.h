@@ -12,7 +12,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include <crow.h>
+#include <crow/app.h>
 #include <crow/middlewares/cors.h>
 
 #include "httpgd_auto.h"
