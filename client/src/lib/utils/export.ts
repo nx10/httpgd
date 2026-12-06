@@ -1,4 +1,4 @@
-import { R_TIMEOUT, timeoutSignal } from "$lib/httpgd/api";
+import { R_TIMEOUT } from "$lib/httpgd/api";
 
 export type CopyResult = "copied" | "downloaded" | "failed";
 
@@ -80,7 +80,7 @@ export async function downloadImgSVG(
   src: string,
   filename: string,
 ): Promise<void> {
-  const res = await fetch(src, { signal: timeoutSignal(R_TIMEOUT) });
+  const res = await fetch(src, { signal: AbortSignal.timeout(R_TIMEOUT) });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
   const blob = await res.blob();
   downloadBlob(blob, filename);

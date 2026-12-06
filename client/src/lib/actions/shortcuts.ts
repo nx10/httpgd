@@ -40,7 +40,7 @@ export function shortcuts(node: HTMLElement, shortcuts: Shortcut[]) {
       return;
     }
 
-    // Don't trigger on export dialog
+    // Not while a dialog is open
     if (document.querySelector("[data-dialog-overlay]")) {
       return;
     }

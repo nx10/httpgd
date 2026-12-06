@@ -21,24 +21,17 @@ function headers(token?: string): HeadersInit {
 const READ_TIMEOUT = 5000;
 export const R_TIMEOUT = 30000;
 
-// A stuck request (half-open connection, sleeping laptop, proxy holding it)
-// must fail, or the serialized polls and refreshes stall behind it.
-export function timeoutSignal(ms: number): AbortSignal {
-  if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
-  const ctrl = new AbortController();
-  setTimeout(() => ctrl.abort(), ms);
-  return ctrl.signal;
-}
-
 async function fetchOk(
   url: URL,
   token?: string,
   timeout = READ_TIMEOUT,
   okStatuses: number[] = [],
 ): Promise<Response> {
+  // A stuck request (half-open connection, sleeping laptop, proxy holding it)
+  // must fail, or the serialized polls and refreshes stall behind it.
   const res = await fetch(url, {
     headers: headers(token),
-    signal: timeoutSignal(timeout),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!res.ok && !okStatuses.includes(res.status)) {
     throw new Error(`HTTP ${res.status}: ${res.statusText}`);

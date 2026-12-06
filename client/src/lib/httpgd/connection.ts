@@ -61,12 +61,10 @@ export class Connection {
   private plotsPending = false;
   // Until /fonts.css answered for this server.
   private webFontsPending = false;
+  private info?: InfoResponse;
 
   // API base URL in use (ends in "/").
   base: string;
-  info?: InfoResponse;
-  renderers: RendererResponse[] = [];
-  plots?: PlotsResponse;
 
   constructor(
     bases: string[],
@@ -116,10 +114,6 @@ export class Connection {
   async reconnect(): Promise<void> {
     this.disconnect();
     await this.connect();
-  }
-
-  getUpid(): string {
-    return this.plots?.state.upid.toString() ?? "0";
   }
 
   private setConnected(connected: boolean): void {
@@ -200,8 +194,7 @@ export class Connection {
     try {
       const renderers = await fetchRenderers(this.base, this.token);
       if (gen !== this.generation) return;
-      this.renderers = renderers;
-      this.callbacks.onRenderersChanged(this.renderers);
+      this.callbacks.onRenderersChanged(renderers);
     } catch {
       // ignore fetch errors
     }
@@ -223,8 +216,7 @@ export class Connection {
     try {
       const plots = await fetchPlots(this.base, this.token);
       if (gen !== this.generation) return;
-      this.plots = plots;
-      this.callbacks.onPlotsChanged(this.plots);
+      this.callbacks.onPlotsChanged(plots);
     } catch {
       // ignore fetch errors
     }

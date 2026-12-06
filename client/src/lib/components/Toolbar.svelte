@@ -35,142 +35,98 @@
     $props();
 </script>
 
+<!-- An icon button, or a text button when content is a string. -->
+{#snippet tool(
+  label: string,
+  tooltip: string,
+  onclick: () => void,
+  content: typeof X | string,
+  cls = "h-8 w-8",
+)}
+  <Tooltip.Root>
+    <Tooltip.Trigger>
+      {#snippet child({ props })}
+        {#if typeof content === "string"}
+          <Button
+            {...props}
+            variant="ghost"
+            size="sm"
+            class="h-8 min-w-[3rem] px-2 text-xs font-bold"
+            {onclick}
+            aria-label={label}
+          >
+            {content}
+          </Button>
+        {:else}
+          {@const Icon = content}
+          <Button
+            {...props}
+            variant="ghost"
+            size="icon"
+            class={cls}
+            {onclick}
+            aria-label={label}
+          >
+            <Icon class="h-4 w-4" />
+          </Button>
+        {/if}
+      {/snippet}
+    </Tooltip.Trigger>
+    <Tooltip.Content><p>{tooltip}</p></Tooltip.Content>
+  </Tooltip.Root>
+{/snippet}
+
 <div
   use:autofade
   class="absolute top-2 right-2 z-10 flex items-center gap-0.5 rounded-lg border bg-background/90 p-1 shadow-sm backdrop-blur-sm transition-all duration-500"
 >
   <!-- Navigation -->
-  <Tooltip.Root>
-    <Tooltip.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="icon"
-          class="h-8 w-8"
-          onclick={() => plotsStore.prevPage()}
-          aria-label="Previous plot"
-        >
-          <ChevronLeft class="h-4 w-4" />
-        </Button>
-      {/snippet}
-    </Tooltip.Trigger>
-    <Tooltip.Content><p>Previous (&larr;)</p></Tooltip.Content>
-  </Tooltip.Root>
-
-  <Tooltip.Root>
-    <Tooltip.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="sm"
-          class="h-8 min-w-[3rem] px-2 text-xs font-bold"
-          onclick={() => plotsStore.newestPage()}
-          aria-label="Newest plot ({plotsStore.pageLabel})"
-        >
-          {plotsStore.pageLabel}
-        </Button>
-      {/snippet}
-    </Tooltip.Trigger>
-    <Tooltip.Content><p>Newest (N)</p></Tooltip.Content>
-  </Tooltip.Root>
-
-  <Tooltip.Root>
-    <Tooltip.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="icon"
-          class="h-8 w-8"
-          onclick={() => plotsStore.nextPage()}
-          aria-label="Next plot"
-        >
-          <ChevronRight class="h-4 w-4" />
-        </Button>
-      {/snippet}
-    </Tooltip.Trigger>
-    <Tooltip.Content><p>Next (&rarr;)</p></Tooltip.Content>
-  </Tooltip.Root>
+  {@render tool(
+    "Previous plot",
+    "Previous (←)",
+    () => plotsStore.prevPage(),
+    ChevronLeft,
+  )}
+  {@render tool(
+    `Newest plot (${plotsStore.pageLabel})`,
+    "Newest (N)",
+    () => plotsStore.newestPage(),
+    plotsStore.pageLabel,
+  )}
+  {@render tool(
+    "Next plot",
+    "Next (→)",
+    () => plotsStore.nextPage(),
+    ChevronRight,
+  )}
 
   <Separator orientation="vertical" class="mx-1 h-6" />
 
   <!-- Zoom -->
-  <Tooltip.Root>
-    <Tooltip.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="icon"
-          class="h-8 w-8"
-          onclick={() => plotsStore.zoomOut()}
-          aria-label="Zoom out"
-        >
-          <ZoomOut class="h-4 w-4" />
-        </Button>
-      {/snippet}
-    </Tooltip.Trigger>
-    <Tooltip.Content><p>Zoom out (-)</p></Tooltip.Content>
-  </Tooltip.Root>
-
-  <Tooltip.Root>
-    <Tooltip.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="sm"
-          class="h-8 min-w-[3rem] px-2 text-xs font-bold"
-          onclick={() => plotsStore.zoomReset()}
-          aria-label="Reset zoom ({plotsStore.zoomLabel})"
-        >
-          {plotsStore.zoomLabel}
-        </Button>
-      {/snippet}
-    </Tooltip.Trigger>
-    <Tooltip.Content><p>Reset zoom (0)</p></Tooltip.Content>
-  </Tooltip.Root>
-
-  <Tooltip.Root>
-    <Tooltip.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="icon"
-          class="h-8 w-8"
-          onclick={() => plotsStore.zoomIn()}
-          aria-label="Zoom in"
-        >
-          <ZoomIn class="h-4 w-4" />
-        </Button>
-      {/snippet}
-    </Tooltip.Trigger>
-    <Tooltip.Content><p>Zoom in (+)</p></Tooltip.Content>
-  </Tooltip.Root>
+  {@render tool(
+    "Zoom out",
+    "Zoom out (-)",
+    () => plotsStore.zoomOut(),
+    ZoomOut,
+  )}
+  {@render tool(
+    `Reset zoom (${plotsStore.zoomLabel})`,
+    "Reset zoom (0)",
+    () => plotsStore.zoomReset(),
+    plotsStore.zoomLabel,
+  )}
+  {@render tool("Zoom in", "Zoom in (+)", () => plotsStore.zoomIn(), ZoomIn)}
 
   <Separator orientation="vertical" class="mx-1 h-6" />
 
   <!-- Delete -->
-  <Tooltip.Root>
-    <Tooltip.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="icon"
-          class="h-8 w-8 hover:text-destructive"
-          onclick={onremove}
-          aria-label="Delete plot"
-        >
-          <X class="h-4 w-4" />
-        </Button>
-      {/snippet}
-    </Tooltip.Trigger>
-    <Tooltip.Content><p>Delete (D)</p></Tooltip.Content>
-  </Tooltip.Root>
+  {@render tool(
+    "Delete plot",
+    "Delete (D)",
+    onremove,
+    X,
+    "h-8 w-8 hover:text-destructive",
+  )}
 
   <!-- More menu -->
   <DropdownMenu.Root>

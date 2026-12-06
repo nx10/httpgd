@@ -52,7 +52,6 @@
       {
         onInfoChanged(info) {
           plotsStore.configure(connection.base, params.token);
-          connectionStore.setInfo(info);
           plotsStore.setServerId(info.id);
           console.log("Connected to " + info.version);
         },
@@ -144,7 +143,7 @@
     if (result === "copied") {
       uiStore.showToast("PNG copied to clipboard");
     } else if (result === "downloaded") {
-      uiStore.showToast("Clipboard unavailable — PNG downloaded instead");
+      uiStore.showToast("Clipboard unavailable: PNG downloaded instead");
     } else {
       uiStore.showToast("Failed to copy PNG", "error");
     }
