@@ -142,7 +142,11 @@ stop_r_background <- function(pid_file) {
   }
 }
 
-# Busy-R tests (test-busy.R).
+# Busy-R and HTTP tests (test-busy.R, test-http.R).
+
+# R_WAIT_MS in src/httpgd_webserver.cpp: how long requests wait for R to start
+# them.
+r_wait <- 1.5
 
 # Lines of a background client script: helpers, then `body`.
 busy_client_lines <- function(port, dir, body) {
@@ -214,8 +218,8 @@ with_busy_client <- function(body, busy) {
 state_upid <- function(json) jsonlite::fromJSON(json)$upid
 
 # Reads one HTTP response from `con` by its Content-Length (bytewise:
-# readLines() buffers).
-http_read_response <- function(con) {
+# readLines() buffers). `read_body = FALSE` reads only the head.
+http_read_response <- function(con, read_body = TRUE) {
   head <- raw()
   end_of_head <- as.raw(c(13, 10, 13, 10))
   while (length(head) < 4 || !identical(tail(head, 4), end_of_head)) {
@@ -226,6 +230,7 @@ http_read_response <- function(con) {
   lines <- strsplit(rawToChar(head), "\r\n", fixed = TRUE)[[1]]
   len <- grep("^content-length:", lines, ignore.case = TRUE, value = TRUE)
   len <- if (length(len)) as.integer(sub("^[^:]*:", "", len[1])) else 0L
+  if (!read_body) len <- 0L
   body <- raw()
   while (length(body) < len) {
     part <- readBin(con, "raw", len - length(body))

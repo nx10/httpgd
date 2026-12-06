@@ -3,6 +3,8 @@ test_that("Invalid title errors before opening a device", {
   for (title in list(NULL, NA, NA_character_, c("a", "b"), 1, character(0))) {
     expect_error(hgd(title = title, silent = TRUE), "title")
     expect_identical(dev.list(), before)
+    # hgd_title() checks the title before the device
+    expect_error(hgd_title(title), "title")
   }
 })
 
@@ -22,16 +24,16 @@ test_that("Errors while attaching close the device", {
   expect_identical(dev.list(), before)
 })
 
-test_that("hgd_title() gets, sets and validates", {
+test_that("hgd_title() gets and sets the title", {
+  # CRAN machines must not open ports.
+  skip_on_cran()
   hgd(token = FALSE, silent = TRUE, title = "first")
   on.exit(dev.off())
   expect_identical(hgd_title(), "first")
   hgd_title("second")
   expect_identical(hgd_title(), "second")
   expect_identical(hgd_details()$title, "second")
-  for (title in list(NULL, NA, NA_character_, c("a", "b"), 1, character(0))) {
-    expect_error(hgd_title(title), "title")
-  }
+  expect_error(hgd_title(NA), "title")
   expect_identical(hgd_title(), "second")
 })
 

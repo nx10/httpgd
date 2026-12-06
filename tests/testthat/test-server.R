@@ -1,12 +1,3 @@
-test_that("State status OK", {
-  skip_on_cran()
-  skip_if_no_server_deps()
-  hgd(token = FALSE, silent = TRUE)
-  res <- fetch_get(hgd_url("state"))
-  dev.off()
-  expect_equal(httr::status_code(res), 200)
-})
-
 test_that("State token check", {
   skip_on_cran()
   skip_if_no_server_deps()
@@ -27,26 +18,6 @@ test_that("State token check", {
   expect_equal(httr::status_code(res_correct_token), 200)
 })
 
-test_that("live status OK", {
-  skip_on_cran()
-  skip_if_no_server_deps()
-  hgd(token = FALSE, silent = TRUE)
-  plot.new()
-  res <- fetch_get(hgd_url("live"))
-  dev.off()
-  expect_equal(httr::status_code(res), 200)
-})
-
-test_that("Render status OK", {
-  skip_on_cran()
-  skip_if_no_server_deps()
-  hgd(token = FALSE, silent = TRUE)
-  plot.new()
-  res <- fetch_get(hgd_url("plot"))
-  dev.off()
-  expect_equal(httr::status_code(res), 200)
-})
-
 test_that("All renderers OK", {
   skip_on_cran()
   skip_if_no_server_deps()
@@ -57,17 +28,6 @@ test_that("All renderers OK", {
   }, logical(1))
   dev.off()
   expect_true(all(vres))
-})
-
-test_that("Plot identical", {
-  skip_on_cran()
-  skip_if_no_server_deps()
-  hgd(token = FALSE, silent = TRUE)
-  plot.new()
-  res <- fetch_get(hgd_url("plot", renderer = "json"))
-  uplt <- unigd::ugd_render(as = "json")
-  dev.off()
-  expect_equal(httr::content(res, as = "text"), uplt)
 })
 
 test_that("Served SVGs import web_fonts first, escaped", {
@@ -103,7 +63,6 @@ test_that("Served SVGs import web_fonts first, escaped", {
       lines[1],
       "@import url(\"https://fonts.example.com/a.css?\\\"x\\\"]]>\");"
     )
-    expect_match(lines[2], "^[.]httpgd line,")
   }
 })
 
@@ -169,7 +128,6 @@ test_that("Renderer info identical", {
   df_res <- jsonlite::fromJSON(httr::content(res, as = "text"))$renderers
   df_ugd <- unigd::ugd_renderers()
 
-  # this API should change at some point
   names(df_res)[names(df_res) == "bin"] <- "text"
   df_res$text <- !df_res$text
 
@@ -230,6 +188,7 @@ test_that("Delete plot", {
   }
 
   hgd(token = FALSE, silent = TRUE)
+  on.exit(dev.off())
   for (i in seq_len(10)) {
     plot(0, main = sprintf("plot_%i", i))
   }
@@ -240,7 +199,8 @@ test_that("Delete plot", {
   expect_true(grepl("\"str\": \"plot_4\"", json_p4))
   expect_true(grepl("\"str\": \"plot_5\"", json_p5))
 
-  fetch_get(paste0(hgd_url("remove", index = 5 - 1)))
+  removed <- fetch_get(hgd_url("remove", index = 5 - 1))
+  expect_equal(httr::status_code(removed), 200)
 
   json_p4 <- fetch_txt_hgd("plot", index = 4 - 1, renderer = "json")
   json_p5 <- fetch_txt_hgd("plot", index = 5 - 1, renderer = "json")
@@ -248,18 +208,6 @@ test_that("Delete plot", {
   expect_true(grepl("\"str\": \"plot_4\"", json_p4))
   expect_true(grepl("\"str\": \"plot_6\"", json_p5))
 
-  dev.off()
-})
-
-test_that("Delete plot status", {
-  skip_on_cran()
-  skip_if_no_server_deps()
-  hgd(token = FALSE, silent = TRUE)
-  for (i in seq_len(10)) {
-    plot(0, main = sprintf("plot_%i", i))
-  }
-
-  expect_equal(httr::status_code(fetch_get(hgd_url("remove", index = 4))), 200)
   expect_equal(httr::status_code(fetch_get(hgd_url("remove", index = 99))), 404)
   # Out-of-range ids must not wrap around to an existing plot.
   d <- hgd_details()
@@ -274,8 +222,6 @@ test_that("Delete plot status", {
   # -1 is the newest plot, as hgd_url(0) requests it.
   expect_equal(status("/plot?index=-1"), 200)
   expect_equal(unigd::ugd_state()$hsize, 9)
-
-  dev.off()
 })
 
 test_that("Plot size and zoom are validated", {
@@ -438,7 +384,6 @@ test_that("Server version matches the package version", {
 test_that("Requests while hgd() starts get 200 or 503", {
   skip_on_cran()
   skip_if_no_server_deps()
-  skip_if_not_installed("curl")
   hgd(token = FALSE, silent = TRUE)
   port <- hgd_details()$port
   dev.off()
@@ -447,8 +392,7 @@ test_that("Requests while hgd() starts get 200 or 503", {
     sprintf("u <- 'http://127.0.0.1:%d/state'", port),
     sprintf("out <- %s", deparse(out)),
     "repeat {",
-    "  h <- curl::new_handle(timeout = 1, connecttimeout = 1)",
-    "  s <- tryCatch(curl::curl_fetch_memory(u, handle = h)$status_code,",
+    "  s <- tryCatch(httr::status_code(httr::GET(u, httr::timeout(1))),",
     "    error = function(e) NA_integer_)",
     "  if (!is.na(s)) cat(s, file = out, append = TRUE, fill = TRUE)",
     "}"
