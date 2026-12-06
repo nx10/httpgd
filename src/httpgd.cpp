@@ -1,20 +1,12 @@
 
-#include <cpp11/as.hpp>
-#include <cpp11/data_frame.hpp>
-#include <cpp11/function.hpp>
-#include <cpp11/integers.hpp>
-#include <cpp11/list.hpp>
-#include <cpp11/logicals.hpp>
-#include <cpp11/raws.hpp>
-#include <cpp11/strings.hpp>
-#include <fmt/format.h>
-
-// #include <R_ext/GraphicsEngine.h>
-
 #include <chrono>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <cpp11/as.hpp>
+#include <cpp11/list.hpp>
+#include <fmt/format.h>
 
 #include "httpgd_rng.h"
 #include "httpgd_version.h"
@@ -22,7 +14,7 @@
 #include "unigd_impl.h"
 
 [[cpp11::register]] bool httpgd_(int devnum, std::string host, int port, bool cors,
-                                 std::string token, bool silent, std::string wwwpath,
+                                 std::string token, std::string wwwpath,
                                  std::string title, std::string web_fonts_css)
 {
   // wwwpath must be determined in R, because devtools overrides system.path
@@ -33,13 +25,8 @@
     cpp11::stop("Invalid port: %d.", port);
   }
 
-  bool recording = true;
-  bool use_token = token.length();
-
-  const httpgd::web::HttpgdServerConfig conf{host,      port,         wwwpath,
-                                             cors,      use_token,    token,
-                                             recording, silent,       httpgd::rng::uuid(),
-                                             title,     web_fonts_css};
+  const httpgd::web::HttpgdServerConfig conf{
+      host, port, wwwpath, cors, token, httpgd::rng::uuid(), title, web_fonts_css};
 
   if (httpgd::ugd::api == nullptr)
   {
@@ -96,7 +83,6 @@
       "host"_nm = svr_config.host.c_str(), "port"_nm = server->port(),
       "token"_nm = svr_config.token.c_str(), "status"_nm = server->status_info(),
       "title"_nm = title.c_str()};
-  return cpp11::writable::list{};
 }
 
 [[cpp11::register]] bool httpgd_title_(int devnum, std::string title)

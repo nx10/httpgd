@@ -1,5 +1,4 @@
-#ifndef __UNIGD_HTTPGD_RNG_H__
-#define __UNIGD_HTTPGD_RNG_H__
+#pragma once
 
 #include <string>
 
@@ -13,5 +12,3 @@ std::string uuid();
 std::string token(int length);
 }  // namespace rng
 }  // namespace httpgd
-
-#endif /* __UNIGD_HTTPGD_RNG_H__ */
