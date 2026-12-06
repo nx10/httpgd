@@ -20,8 +20,7 @@ URL.
 This function will only work after starting a device with \code{\link[=hgd]{hgd()}}.
 }
 \examples{
-\dontrun{
-
+if (interactive()) {
 hgd()
 hgd_browse() # open browser
 hist(rnorm(100))

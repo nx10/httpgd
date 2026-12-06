@@ -58,9 +58,10 @@ also works behind reverse proxies that serve it under a path prefix. See
 \code{vignette("b04_remote-access", package = "httpgd")}.
 }
 \examples{
-\dontrun{
-
+if (interactive()) {
 hgd()
+plot(1:10)
+plot(rnorm(100))
 my_url <- hgd_url()
 hgd_url(0) # last plot
 hgd_url(1, renderer = "png") # first plot

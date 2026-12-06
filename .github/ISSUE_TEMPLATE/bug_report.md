@@ -8,42 +8,26 @@ assignees: ''
 ---
 
 ### Describe the bug
-<!--
-    A clear and concise description of what the bug is.]
--->
 
-(Write your answer here.)
+<!-- What happens, and what did you expect to happen? -->
 
-### To Reproduce
-<!--
-    Steps to reproduce the behavior.]
--->
+### To reproduce
 
-(Write your answer here.)
-
-### Expected behavior
-<!--
-    A clear and concise description of what you expected to happen.]
--->
-
-(Write your answer here.)
+<!-- Code or steps that show the problem. -->
 
 ### Screenshots
-<!--
-    If applicable, add screenshots to help explain your problem.]
--->
 
-(Write your answer here.)
+<!-- If applicable. -->
 
 ### Environment
- - OS: 
- - Browser: 
- - R version: 
- - httpgd version: 
+
+- OS:
+- Browser:
+- Editor (VS Code, RStudio, Positron, terminal, ...):
+- `R.version.string`:
+- `packageVersion("httpgd")`:
+- `packageVersion("unigd")`:
 
 ### Additional context
-<!--
-    Add any other context about the problem here.]
--->
 
-(Write your answer here.)
+<!-- Anything else, for example a proxy or a remote setup. -->

@@ -24,8 +24,8 @@ hgd(
 }
 \arguments{
 \item{host}{Server hostname. Set to \code{"0.0.0.0"} to enable remote access.
-We recommend to \strong{only enable remote access in trusted networks}.
-The network security of httpgd has not yet been properly tested.}
+httpgd is a development tool. Listen on \code{"0.0.0.0"} only in trusted
+networks, and keep the token on.}
 
 \item{port}{Server port. If this is set to \code{0}, an open port
 will be assigned.}
@@ -40,7 +40,7 @@ This parameter can be set to \code{TRUE} to generate a random 16 character
 alphanumeric token. A random token of the specified length is generated
 when it is set to a number. \code{FALSE} deactivates the token.}
 
-\item{silent}{When set to \code{FALSE} no information will be printed to console.}
+\item{silent}{When set to \code{TRUE}, the viewer URL is not printed.}
 
 \item{width}{Initial plot width (pixels).}
 
@@ -85,18 +85,11 @@ See the "Fonts" section of \code{vignette("b04_remote-access")}.}
 No return value, called to initialize graphics device.
 }
 \description{
-This function initializes a httpgd graphics device and
-starts a local webserver, that allows for access via HTTP and WebSockets.
-A link will be printed by which the web client can be accessed using
-a browser.
-}
-\details{
-All font settings and descriptions are adopted from the excellent
-'svglite' package.
+Opens a httpgd graphics device and starts its web server. Prints the URL
+of the plot viewer.
 }
 \examples{
-\dontrun{
-
+if (interactive()) {
 hgd() # Initialize graphics device and start server
 hgd_browse() # Or copy the displayed link in the browser
 
@@ -104,6 +97,6 @@ hgd_browse() # Or copy the displayed link in the browser
 x <- seq(0, 3 * pi, by = 0.1)
 plot(x, sin(x), type = "l")
 
-dev.off() # alternatively: hgd_close()
+dev.off()
 }
 }

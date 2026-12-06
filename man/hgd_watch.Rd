@@ -18,7 +18,7 @@ hgd_watch(
 )
 }
 \arguments{
-\item{watch}{Paths that are watched for changes (see \code{\link[utils:changedFiles]{utils::fileSnapshot()}})}
+\item{watch}{Paths of the files that are watched for changes.}
 
 \item{on_change}{Will be called when a file changes.}
 
@@ -37,7 +37,7 @@ hgd_watch(
 on device start and reset every time \code{\link[unigd:ugd_clear]{unigd::ugd_clear()}} is called (see
 \code{\link[graphics:par]{graphics::par()}}).}
 
-\item{...}{Additional parameters passed to \code{hgd(webserver=FALSE, ...)}}
+\item{...}{Additional parameters passed to \code{\link[=hgd]{hgd()}}.}
 }
 \value{
 No return value, called for side effects.
@@ -48,7 +48,6 @@ by replacing a workflow of reloading and executing code manually.
 }
 \examples{
 \dontrun{
-
 # --- my_code.R ---
 
 plot(rnorm(100), col = "red")

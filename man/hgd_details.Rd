@@ -13,19 +13,18 @@ hgd_details(which = dev.cur())
 List of status variables with the following named items:
 \verb{$host}: Server hostname,
 \verb{$port}: Server port,
-\verb{$token}: Security token,
-\verb{$title}: Browser tab title (see \code{\link[=hgd_title]{hgd_title()}}),
-\verb{$hsize}: Plot history size (how many plots are accessible),
-\verb{$upid}: Update ID (changes when the device has received new information),
-\verb{$active}: Is the device the currently activated device.
+\verb{$token}: Security token (\code{""} if none),
+\verb{$status}: Versions of unigd and httpgd, and the number of WebSocket
+connections,
+\verb{$title}: Browser tab title (see \code{\link[=hgd_title]{hgd_title()}}).
+For the plot history, see \code{\link[unigd:ugd_state]{unigd::ugd_state()}}.
 }
 \description{
 Access status information of a httpgd graphics device.
 This function will only work after starting a device with \code{\link[=hgd]{hgd()}}.
 }
 \examples{
-\dontrun{
-
+if (interactive()) {
 hgd()
 hgd_details()
 plot(1, 1)

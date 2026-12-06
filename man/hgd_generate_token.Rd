@@ -13,8 +13,9 @@ hgd_generate_token(len)
 Random token string.
 }
 \description{
-This is mainly used internally by httpgd, but exposed for
-testing purposes.
+Generates a random alphanumeric token, as \code{hgd(token = n)} does. Use it to
+pick a token before starting the device, for example to pass the same token
+to \code{\link[=hgd]{hgd()}} and to a client.
 }
 \examples{
 hgd_generate_token(6)

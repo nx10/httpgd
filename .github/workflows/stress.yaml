@@ -95,10 +95,10 @@ jobs:
         with:
           use-public-rspm: true
 
-      # unigd from Remotes (master); unigd-ref applies to the Linux jobs.
+      # A direct ref wins over Remotes and CRAN.
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::ggplot2, local::.
+          extra-packages: any::ggplot2, github::nx10/unigd@${{ env.UNIGD_REF }}, local::.
           dependencies: '"hard"'
 
       - name: Run stress test

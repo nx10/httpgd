@@ -47,4 +47,4 @@ node encode.mjs --out out --fps 20 --dither none --stats full
 
 ## Editor gallery
 
-`gallery/` builds on this image to take screenshots of httpgd in VS Code, Positron, RStudio and JupyterLab; see `gallery/README.md`.
+`gallery/` builds on this image to take screenshots of httpgd in VS Code, Positron and RStudio; see `gallery/README.md`.

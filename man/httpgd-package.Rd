@@ -25,6 +25,9 @@ Other contributors:
   \item Kun Ren \email{mail@renkun.me} [contributor]
   \item Jeroen Ooms \email{jeroen@berkeley.edu} (\href{https://orcid.org/0000-0002-4035-0289}{ORCID}) [contributor]
   \item Bill Evans \email{Bill@8PawExpress.com} [contributor]
+  \item ipkn (Crow web framework in src/lib) [copyright holder]
+  \item CrowCpp (Crow web framework in src/lib) [copyright holder]
+  \item Authors of the plot viewer's JavaScript libraries (inst/www, see LICENSE.note) [copyright holder]
 }
 
 }

@@ -1,0 +1,97 @@
+---
+title: "Editors and containers"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Editors and containers}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+# The screenshots are on the website only, to keep the package small.
+in_pkgdown <- identical(Sys.getenv("IN_PKGDOWN"), "true")
+```
+
+The plot viewer is a web page, so an editor that shows web pages can show it next to the code. [Works in your editor](https://nx10.dev/httpgd/articles/editor-gallery.html) has screenshots of each.
+
+## VS Code
+
+The [R extension](https://github.com/REditorSupport/vscode-R) for [VS Code](https://code.visualstudio.com/) uses httpgd for its plot viewer when `r.plot.backend` is set to `"httpgd"` in the settings. It starts `hgd()` in its R terminal and shows the plots in a viewer of its own, beside the editor. See the extension's [Plot viewer wiki page](https://github.com/REditorSupport/vscode-R/wiki/Plot-viewer) for setup.
+
+```{r, echo = FALSE, eval = in_pkgdown, out.width = "100%", fig.alt = "VS Code with an R script, an R terminal and the R extension's plot viewer showing a ggplot2 scatter plot drawn by httpgd"}
+knitr::include_graphics("articles/gallery/vscode.webp")
+```
+
+## Positron and RStudio
+
+Positron and RStudio show the viewer in their Viewer pane. `hgd()` makes httpgd the active graphics device instead of the editor's Plots pane, and `hgd_view()` opens the viewer:
+
+```R
+library(httpgd)
+hgd()
+hgd_view()
+```
+
+`hgd_view()` passes the viewer URL to `getOption("viewer")`, which both editors set. `hgd_browse()` opens the viewer in a browser instead. In RStudio Server, the Viewer pane reaches httpgd through RStudio's own proxy, with no further setup.
+
+```{r, echo = FALSE, eval = in_pkgdown, out.width = "100%", fig.alt = "Positron with an R script and the console, and httpgd's viewer in the Viewer pane showing a ggplot2 scatter plot"}
+knitr::include_graphics("articles/gallery/positron.webp")
+```
+
+```{r, echo = FALSE, eval = in_pkgdown, out.width = "100%", fig.alt = "RStudio with an R script and the console, and httpgd's viewer in the Viewer pane showing a ggplot2 scatter plot"}
+knitr::include_graphics("articles/gallery/rstudio.webp")
+```
+
+### Device inactive in RStudio
+
+Resizing the Viewer pane while a plot exists in the Plots pane can make RStudio open its own graphics device. httpgd then shows "Device inactive", and `dev.list()` lists an extra `RStudioGD` device:
+
+```R
+> dev.list()
+RStudioGD   agg_png    httpgd
+        2         3         4
+```
+
+Close it with `dev.off()`, which leaves httpgd as the active device:
+
+```R
+> dev.off()
+httpgd
+     4
+```
+
+## Docker
+
+httpgd shows plots from a container without X11 forwarding. Install httpgd in the image, and set the host and port in `Rprofile.site` so that `hgd()` listens on all interfaces of the container:
+
+```Dockerfile
+FROM r-base:latest
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+    libfontconfig1-dev \
+    && apt-get autoremove -y && apt-get clean -y && rm -rf /var/lib/apt/lists/* \
+    && install2.r --error --skipinstalled --ncpu -1 \
+    httpgd \
+    && rm -rf /tmp/downloaded_packages
+
+RUN echo 'options(httpgd.host = "0.0.0.0", httpgd.port = 8888)' >> /etc/R/Rprofile.site
+
+EXPOSE 8888
+```
+
+Build the image and publish the port with `-p`:
+
+```sh
+docker build -t httpgd-example .
+docker run --rm -it -p 8888:8888 httpgd-example R
+```
+
+In R in the container, start the device:
+
+```R
+library(httpgd)
+hgd()
+```
+
+`hgd()` prints two URLs, one with `127.0.0.1` and one with the container's host name. Open the one with `127.0.0.1` in a browser on the host machine. Without the `Rprofile.site` line, call `hgd(host = "0.0.0.0", port = 8888)`. The [Remote access](b04_remote-access.html) article covers the token and other setups.

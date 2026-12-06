@@ -1,0 +1,38 @@
+---
+title: "Works in your editor"
+---
+
+```{r, include = FALSE}
+manifest <- jsonlite::read_json("gallery/manifest.json")
+```
+
+The same ggplot2 plot, drawn by httpgd, in three editors. [Editors and containers](b01_editors.html) explains the setup for each.
+
+![httpgd in VS Code, Positron and RStudio, each showing a ggplot2 scatter plot next to the code that made it](gallery/grid.webp)
+
+## VS Code
+
+The R extension with `r.plot.backend` set to `"httpgd"`. The extension starts `hgd()` in its R terminal and shows the plots in its own plot viewer beside the editor, drawn by httpgd.
+
+![VS Code with an R script, an R terminal and the R extension's plot viewer showing a ggplot2 scatter plot drawn by httpgd](gallery/vscode.webp)
+
+## Positron
+
+`hgd()` and `hgd_view()` in the console: httpgd's viewer in the Viewer pane.
+
+![Positron with an R script and the console, and httpgd's viewer in the Viewer pane showing a ggplot2 scatter plot](gallery/positron.webp)
+
+## RStudio
+
+`hgd()` and `hgd_view()` in the console: httpgd's viewer in the Viewer pane of RStudio Server.
+
+![RStudio with an R script and the console, and httpgd's viewer in the Viewer pane showing a ggplot2 scatter plot](gallery/rstudio.webp)
+
+## Versions
+
+The screenshots are taken automatically, in a Linux container, by the scripts in [`dev/demo/gallery`](https://github.com/nx10/httpgd/tree/master/dev/demo/gallery). They were last taken on `r substr(manifest$created, 1, 10)` with:
+
+```{r, echo = FALSE}
+v <- unlist(manifest$versions)
+knitr::kable(data.frame(Software = names(v), Version = unname(v)))
+```
