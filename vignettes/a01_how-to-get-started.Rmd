@@ -77,4 +77,4 @@ The viewer shows each plot as SVG or PNG, whichever your browser shows faster: S
 
 For more on rendering and output formats, see the [`unigd` plotting guide](https://nx10.dev/unigd/articles/b00_guide.html).
 
-To use httpgd in an editor or a container, see [Editors and containers](b01_editors.html). To view plots from another machine, see [Remote access](b04_remote-access.html).
+To use httpgd in an editor, a Jupyter notebook or a container, or with an AI agent, see [Editors and containers](b01_editors.html). To view plots from another machine, see [Remote access](b04_remote-access.html).

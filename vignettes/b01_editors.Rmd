@@ -60,6 +60,40 @@ httpgd
      4
 ```
 
+## Jupyter
+
+httpgd works in Jupyter notebooks with the R kernel ([IRkernel](https://irkernel.github.io/)), with two differences from an R console:
+
+- IRkernel draws each cell on a graphics device of its own and shows the plots below the cell. Plots reach httpgd only from the cell that calls `hgd()`, or after `dev.set()` to the httpgd device. In later cells, `hgd_url()` and the other `hgd_*()` functions also need the device number as `which`.
+- Except on Windows, R does not answer httpgd while the kernel waits for the next cell, so httpgd can not redraw a plot at a new size. The viewer gets each plot at the size it was drawn at and scales it to fit.
+
+Give `hgd()` the size you want to see, and keep the device number:
+
+```R
+library(httpgd)
+hgd(width = 800, height = 500)
+dev_hgd <- dev.cur()
+plot(pressure)
+```
+
+In later cells, switch to httpgd before drawing:
+
+```R
+dev.set(dev_hgd)
+hist(rnorm(100))
+```
+
+To show the viewer in the notebook, put it in an iframe of the same size:
+
+```R
+IRdisplay::display_html(sprintf(
+  '<iframe src="%s" width="800" height="500"></iframe>',
+  hgd_url(which = dev_hgd, sidebar = 0)
+))
+```
+
+The iframe loads the viewer from `127.0.0.1`, which works when the browser runs on the same machine as the kernel. On JupyterHub, use the proxy URL instead (see [Editor and notebook proxies](b04_remote-access.html#editor-and-notebook-proxies)).
+
 ## Docker
 
 httpgd shows plots from a container without X11 forwarding. Install httpgd in the image, and set the host and port in `Rprofile.site` so that `hgd()` listens on all interfaces of the container:
@@ -95,3 +129,87 @@ hgd()
 ```
 
 `hgd()` prints two URLs, one with `127.0.0.1` and one with the container's host name. Open the one with `127.0.0.1` in a browser on the host machine. Without the `Rprofile.site` line, call `hgd(host = "0.0.0.0", port = 8888)`. The [Remote access](b04_remote-access.html) article covers the token and other setups.
+
+## AI agents
+
+An agent that can make HTTP requests can read plots from httpgd's [HTTP API](c01_httpgd-api.html): as PNG to look at, or as text to check titles and labels without looking. `hgd_url()` returns URLs with the token, for example to the newest plot as an 800x600 PNG:
+
+```R
+hgd_url(0, renderer = "png", width = 800, height = 600)
+#> [1] "http://127.0.0.1:8888/plot?renderer=png&width=800&height=600&token=kW2nT9T6G8WFxgXF"
+```
+
+With the address and token from `hgd_details()`, an agent with a shell can use:
+
+```sh
+# Newest plot as PNG
+curl -o plot.png "http://127.0.0.1:8888/plot?renderer=png&width=800&height=600&token=kW2nT9T6G8WFxgXF"
+# Text in the newest plot (title, axis and tick labels), one string per line
+curl "http://127.0.0.1:8888/plot?renderer=strings&token=kW2nT9T6G8WFxgXF"
+# IDs of all plots, for the id parameter of /plot
+curl "http://127.0.0.1:8888/plots?token=kW2nT9T6G8WFxgXF"
+```
+
+`renderer=meta` counts what a plot draws (texts, markers, paths), and `renderer=json` lists every drawing call with its position. R has to be idle for a plot to come at a new size; while R is busy, it comes at its stored size (see [Render plot](c01_httpgd-api.html#render-plot)).
+
+### MCP
+
+[mcptools](https://posit-dev.github.io/mcptools/) serves R functions as tools over the Model Context Protocol, and [btw](https://posit-dev.github.io/btw/) provides such tools for R. With `mcptools::mcp_session()` (or `btw::btw_mcp_session()`) in your R session, the tools run in that session. Plots that the agent draws there go to httpgd, so you see them in the viewer while the agent works. btw's tool for running code (`btw_tool_run_r()`) returns plots to the agent as images, but draws them on a device of its own, so they do not reach httpgd.
+
+This script defines three tools: one runs R code in your session, one returns the newest plot as PNG, and one its text:
+
+```R
+# plot-tools.R
+list(
+  ellmer::tool(
+    function(code) {
+      out <- utils::capture.output(eval(parse(text = code), globalenv()))
+      paste(out, collapse = "\n")
+    },
+    name = "run_r",
+    description = "Run R code in the user's R session. Plots go to httpgd.",
+    arguments = list(code = ellmer::type_string("R code."))
+  ),
+  ellmer::tool(
+    function(width = 800L, height = 600L) {
+      file <- tempfile(fileext = ".png")
+      on.exit(unlink(file))
+      unigd::ugd_save(file, width = width, height = height)
+      ellmer::content_image_file(file, resize = "none")
+    },
+    name = "plot_png",
+    description = "The newest plot as PNG.",
+    arguments = list(
+      width = ellmer::type_integer("Width in pixels.", required = FALSE),
+      height = ellmer::type_integer("Height in pixels.", required = FALSE)
+    )
+  ),
+  ellmer::tool(
+    function() unigd::ugd_render(as = "strings"),
+    name = "plot_text",
+    description = "Text in the newest plot (title, labels, tick labels), one per line.",
+    arguments = list()
+  )
+)
+```
+
+`run_r` runs any code the agent sends, in your global environment. The plot tools call unigd directly, which needs no token. Configure the agent to start the MCP server with:
+
+```sh
+Rscript -e "mcptools::mcp_server(tools = '/path/to/plot-tools.R')"
+```
+
+Then, in your R session:
+
+```R
+library(httpgd)
+hgd()
+hgd_browse()
+mcptools::mcp_session()
+```
+
+With several R sessions, the server uses the one whose working directory matches its own (see `?mcptools::mcp_server`). To add btw's tools, have the script return `c(btw::btw_tools("docs", "env"), list(...))` and start the server with `btw::btw_mcp_server("/path/to/plot-tools.R")`.
+
+### Documentation for agents
+
+The httpgd website has [llms.txt](https://nx10.dev/httpgd/llms.txt), an index for language models, and a Markdown version of every page, such as [reference/hgd.md](https://nx10.dev/httpgd/reference/hgd.md) and [articles/c01_httpgd-api.md](https://nx10.dev/httpgd/articles/c01_httpgd-api.md).
