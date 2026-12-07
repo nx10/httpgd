@@ -19,7 +19,7 @@
 - The viewer and the server work behind reverse proxies, with or without a path prefix: code-server, JupyterHub, RStudio Server, nginx, Caddy (#200, #289).
 - `hgd_url()` links to a rendered plot when given a plot index or a `unigd::ugd_id()` (#252), and accepts a base URL as `host` for proxies.
 - New "Remote access" vignette: SSH, reverse proxies, editor proxies, fonts (#229, #287).
-- "Editors and containers" covers Jupyter notebooks and AI agents (HTTP API, MCP tools with mcptools and btw).
+- "Editors and containers" covers Jupyter notebooks and AI agents (HTTP API, MCP tools with mcptools and btw) (#314).
 
 ## Viewer
 
