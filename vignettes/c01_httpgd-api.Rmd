@@ -106,9 +106,9 @@ Returns `id` (as in the state), `version` (`"httpgd <version>"`) and `unigd` (`"
 
 The CSS of the device's web fonts (see the `web_fonts` argument of `hgd()`), for pages that put portable SVGs (`svgp`) into their document. Empty without web fonts.
 
-## Get Renderers
+## Get renderers
 
-httpgd can render plots to multiple formats. Available renderers depend on system dependencies and can be queried at runtime.
+The available renderers depend on the system libraries unigd was built with:
 
 ```{r echo=FALSE}
 df <- unigd::ugd_renderers()
@@ -173,7 +173,7 @@ unigd::ugd_render() # last plot, cached size
 | `download` | File name.                   | (Sent as an attachment with this name when set.)        |
 | `token`    | [Security token](#security). | (The `X-HTTPGD-TOKEN` header can be set alternatively.) |
 
-A new size needs R to replay the plot. A plot R can not replay (recorded with `dev.control("inhibit")`, or being drawn at the moment) comes at its stored size, and if R does not start the replay within 1.5 seconds, or too many requests wait for R already, the stored plot is returned (503 with `download`). Responses at a size other than the requested one have `Cache-Control: no-store`.
+A new size needs R to replay the plot. A plot R cannot replay (recorded with `dev.control("inhibit")`, or being drawn at the moment) comes at its stored size, and if R does not start the replay within 1.5 seconds, or too many requests wait for R already, the stored plot is returned (503 with `download`). Responses at a size other than the requested one have `Cache-Control: no-store`.
 
 The response has the renderer in the `X-Httpgd-Renderer` header and its MIME type in `Content-Type`.
 
@@ -181,9 +181,7 @@ The response has the renderer in the `X-Httpgd-Renderer` header and its MIME typ
 
 `renderer=auto` picks `png` or `svg` (`svgp` with `inline=true`) per plot, whichever a browser shows faster. It counts what the plot draws against its size in pixels, and keeps its choice while a plot grows, so a plot that R draws in steps switches at most once. `auto` is not listed in `/renderers`; without a `png` renderer it always gives SVG.
 
-**Note:** The HTTP API uses 0-based indexing, the R API uses 1-based indexing. The first plot is `/plot?index=0` in HTTP and `ugd_render(page = 1)` in R. Negative indices count from the end: `index=-1` is the newest plot.
-
-
+The HTTP API uses 0-based indexing, the R API 1-based indexing. The first plot is `/plot?index=0` in HTTP and `ugd_render(page = 1)` in R. Negative indices count from the end: `index=-1` is the newest plot.
 
 ## Remove plots
 

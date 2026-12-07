@@ -45,13 +45,13 @@ These override the \code{index} or \code{id} generated from \code{endpoint}.}
 URL.
 }
 \description{
-Generate URLs to the plot viewer or to plot SVGs.
+Generate URLs to the plot viewer or to rendered plots.
 This function will only work after starting a device with \code{\link[=hgd]{hgd()}}.
 }
 \details{
-Note: If the included client is used, set \code{ws=0} (or \code{websockets=0}) to
-poll instead of using a WebSocket, or \code{sidebar=0} (or \code{history=0}) to hide
-the plot history sidebar.
+For the bundled viewer, set \code{ws=0} (or \code{websockets=0}) to poll instead of
+using a WebSocket, or \code{sidebar=0} (or \code{history=0}) to hide the plot history
+sidebar.
 
 The client finds the server relative to the page it was loaded from, so it
 also works behind reverse proxies that serve it under a path prefix. See

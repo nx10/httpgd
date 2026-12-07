@@ -7,7 +7,7 @@
 - `/plot` and `/remove` return 404 for an `index` or `id` that matches no plot. Before, they used the last plot (#283).
 - `/plot` returns 400 for invalid sizes: `width` and `height` from 1 to 10000 pixels and at most 50 megapixels, `zoom` from 0.01 to 100 (#283).
 - While R is busy, `/plot` at a new size returns the plot at its stored size, and `/remove`, `/clear` and downloads return 503 (#144, #290).
-- `token = TRUE` generates 16 characters instead of 8.
+- `token = TRUE` generates 16 characters instead of 8 (#283).
 - Requires R >= 4.3.0, a C++20 compiler and unigd >= 1.0.0.
 
 ## New features
@@ -19,7 +19,7 @@
 - The viewer and the server work behind reverse proxies, with or without a path prefix: code-server, JupyterHub, RStudio Server, nginx, Caddy (#200, #289).
 - `hgd_url()` links to a rendered plot when given a plot index or a `unigd::ugd_id()` (#252), and accepts a base URL as `host` for proxies.
 - New "Remote access" vignette: SSH, reverse proxies, editor proxies, fonts (#229, #287).
-- "Editors and containers" covers Jupyter notebooks and AI agents (HTTP API, MCP tools with mcptools and btw) (#314).
+- The VS Code, RStudio and Docker vignettes are merged into "Editors and containers", which also covers Positron, Jupyter notebooks and AI agents (HTTP API, MCP tools with mcptools and btw) (#311, #314).
 
 ## Viewer
 

@@ -30,15 +30,14 @@ networks, and keep the token on.}
 \item{port}{Server port. If this is set to \code{0}, an open port
 will be assigned.}
 
-\item{cors}{Toggles Cross-Origin Resource Sharing (CORS) header.
-When set to \code{TRUE}, CORS header will be set to \code{"*"}.}
+\item{cors}{Cross-Origin Resource Sharing (CORS). When \code{TRUE}, the server
+sends \verb{Access-Control-Allow-Origin: *}; when \code{FALSE}, no CORS headers.}
 
-\item{token}{(Optional) security token. When set, all requests
-need to include a token to be allowed. (Either in a request header
-(\code{X-HTTPGD-TOKEN}) field or as a query parameter.)
-This parameter can be set to \code{TRUE} to generate a random 16 character
-alphanumeric token. A random token of the specified length is generated
-when it is set to a number. \code{FALSE} deactivates the token.}
+\item{token}{Security token. When set, every request except for the
+viewer's static files must include it, as \code{X-HTTPGD-TOKEN} header or
+\code{token} query parameter. \code{TRUE} generates a random 16 character
+alphanumeric token, a number generates a random token of that length,
+and \code{FALSE} turns the token off.}
 
 \item{silent}{When set to \code{TRUE}, the viewer URL is not printed.}
 
@@ -46,8 +45,8 @@ when it is set to a number. \code{FALSE} deactivates the token.}
 
 \item{height}{Initial plot height (pixels).}
 
-\item{zoom}{Initial plot zoom level (For example: 2 corresponds
-to 200\%, 0.5 would be 50\%.).}
+\item{zoom}{Initial plot zoom level (for example, 2 corresponds
+to 200\% and 0.5 to 50\%).}
 
 \item{bg}{Background color.}
 
@@ -60,7 +59,7 @@ are aliased to the family returned by
 \code{systemfonts::font_info()}.}
 
 \item{user_fonts}{Named list of fonts to be aliased with font files
-provided by the user rather than fonts properly installed on the
+provided by the user rather than fonts installed on the
 system. The aliases can be fonts from the fontquiver package,
 strings containing a path to a font file, or a list containing
 \code{name} and \code{file} elements with \code{name} indicating

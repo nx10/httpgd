@@ -43,8 +43,9 @@ on device start and reset every time \code{\link[unigd:ugd_clear]{unigd::ugd_cle
 No return value, called for side effects.
 }
 \description{
-This function may be used to rapidly develop visualizations
-by replacing a workflow of reloading and executing code manually.
+Starts a httpgd device, then clears the plots and calls \code{on_change} each
+time a watched file changes, for example to rerun plotting code on save.
+Blocks until interrupted.
 }
 \examples{
 \dontrun{

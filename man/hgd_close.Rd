@@ -9,7 +9,7 @@ hgd_close(which = dev.cur(), all = FALSE)
 \arguments{
 \item{which}{Which device (ID).}
 
-\item{all}{Should all running httpgd devices be closed.}
+\item{all}{Should all open unigd devices, httpgd ones included, be closed.}
 }
 \value{
 With \code{all = FALSE}, the number and name of the new active device

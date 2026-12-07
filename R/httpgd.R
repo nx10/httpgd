@@ -11,8 +11,8 @@
 #'   will be assigned.
 #' @param width Initial plot width (pixels).
 #' @param height Initial plot height (pixels).
-#' @param zoom Initial plot zoom level (For example: 2 corresponds
-#'   to 200%, 0.5 would be 50%.).
+#' @param zoom Initial plot zoom level (for example, 2 corresponds
+#'   to 200% and 0.5 to 50%).
 #' @param bg Background color.
 #' @param pointsize Graphics device point size.
 #' @param system_fonts Named list of font names to be aliased with
@@ -21,20 +21,19 @@
 #'   are aliased to the family returned by
 #'   `systemfonts::font_info()`.
 #' @param user_fonts Named list of fonts to be aliased with font files
-#'   provided by the user rather than fonts properly installed on the
+#'   provided by the user rather than fonts installed on the
 #'   system. The aliases can be fonts from the fontquiver package,
 #'   strings containing a path to a font file, or a list containing
 #'   `name` and `file` elements with `name` indicating
 #'   the font alias in the SVG output and `file` the path to a
 #'   font file.
-#' @param cors Toggles Cross-Origin Resource Sharing (CORS) header.
-#'   When set to `TRUE`, CORS header will be set to `"*"`.
-#' @param token (Optional) security token. When set, all requests
-#'   need to include a token to be allowed. (Either in a request header
-#'   (`X-HTTPGD-TOKEN`) field or as a query parameter.)
-#'   This parameter can be set to `TRUE` to generate a random 16 character
-#'   alphanumeric token. A random token of the specified length is generated
-#'   when it is set to a number. `FALSE` deactivates the token.
+#' @param cors Cross-Origin Resource Sharing (CORS). When `TRUE`, the server
+#'   sends `Access-Control-Allow-Origin: *`; when `FALSE`, no CORS headers.
+#' @param token Security token. When set, every request except for the
+#'   viewer's static files must include it, as `X-HTTPGD-TOKEN` header or
+#'   `token` query parameter. `TRUE` generates a random 16 character
+#'   alphanumeric token, a number generates a random token of that length,
+#'   and `FALSE` turns the token off.
 #' @param silent When set to `TRUE`, the viewer URL is not printed.
 #' @param reset_par If set to `TRUE`, global graphics parameters will be saved
 #'   on device start and reset every time the plots are cleared (see
@@ -288,12 +287,12 @@ resolve_endpoint <- function(endpoint) {
 
 #' httpgd URL.
 #'
-#' Generate URLs to the plot viewer or to plot SVGs.
+#' Generate URLs to the plot viewer or to rendered plots.
 #' This function will only work after starting a device with [hgd()].
 #'
-#' Note: If the included client is used, set `ws=0` (or `websockets=0`) to
-#' poll instead of using a WebSocket, or `sidebar=0` (or `history=0`) to hide
-#' the plot history sidebar.
+#' For the bundled viewer, set `ws=0` (or `websockets=0`) to poll instead of
+#' using a WebSocket, or `sidebar=0` (or `history=0`) to hide the plot history
+#' sidebar.
 #'
 #' The client finds the server relative to the page it was loaded from, so it
 #' also works behind reverse proxies that serve it under a path prefix. See
@@ -442,7 +441,7 @@ hgd_view <- function() {
 #' [grDevices::dev.off()], it leaves other devices open.
 #'
 #' @param which Which device (ID).
-#' @param all Should all running httpgd devices be closed.
+#' @param all Should all open unigd devices, httpgd ones included, be closed.
 #'
 #' @return With `all = FALSE`, the number and name of the new active device
 #'   (as from [grDevices::dev.off()]), or invisible `NULL` if `which` is not a
@@ -500,8 +499,9 @@ files_changed <- function(snap1, snap2) {
 
 #' Watch for changes in code files and refresh plots automatically.
 #'
-#' This function may be used to rapidly develop visualizations
-#' by replacing a workflow of reloading and executing code manually.
+#' Starts a httpgd device, then clears the plots and calls `on_change` each
+#' time a watched file changes, for example to rerun plotting code on save.
+#' Blocks until interrupted.
 #'
 #' @param watch Paths of the files that are watched for changes.
 #' @param on_change Will be called when a file changes.
