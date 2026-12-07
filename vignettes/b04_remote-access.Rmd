@@ -129,10 +129,10 @@ In both cases the viewer is at `hgd_url(host = "https://example.com/httpgd")`. T
 
 ### Editor and notebook proxies
 
-Browser-based editors and notebook servers often include a proxy for ports on the server. httpgd works behind them with or without path prefix. For example, with `hgd(port = 8888)`:
+Browser-based editors and notebook servers often include a proxy for ports on the server. httpgd works behind them with or without path prefix. For example, with `hgd(port = 8889)`:
 
-- code-server: `https://<code-server>/proxy/8888/live?token=...` or `https://<code-server>/absproxy/8888/live?token=...`, which `hgd_url(host = "https://<code-server>/absproxy/8888")` returns.
-- JupyterHub with `jupyter-server-proxy`: `https://<hub>/user/<name>/proxy/8888/live?token=...` or `https://<hub>/user/<name>/proxy/absolute/8888/live?token=...`.
+- code-server: `https://<code-server>/proxy/8889/live?token=...` or `https://<code-server>/absproxy/8889/live?token=...`, which `hgd_url(host = "https://<code-server>/absproxy/8889")` returns.
+- JupyterHub with `jupyter-server-proxy`: `https://<hub>/user/<name>/proxy/8889/live?token=...` or `https://<hub>/user/<name>/proxy/absolute/8889/live?token=...`.
 
 In RStudio Server, `hgd_view()` opens the viewer in the Viewer pane, which RStudio serves under a path prefix of its own (see [Editors and containers](b01_editors.html#positron-and-rstudio)).
 
