@@ -31,6 +31,8 @@ Install from CRAN:
 install.packages("httpgd")
 ```
 
+With conda: `conda install -c conda-forge r-httpgd`.
+
 Or install the development version from R-universe (binaries for Windows and macOS):
 
 ```R

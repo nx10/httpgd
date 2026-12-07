@@ -7,8 +7,10 @@ the following third-party components:
   - src/lib/crow/http_parser_merged.h, from http-parser
     (https://github.com/nodejs/http-parser): MIT.
     Copyright Joyent, Inc. and other Node contributors.
-  - src/lib/crow/TinySHA1.hpp, from TinySHA1: ISC-style licence in the
-    file. Copyright (c) 2012-22 Saurav Mohapatra.
+  - src/lib/crow/TinySHA1.hpp, from TinySHA1: ISC.
+    Copyright (c) 2012-22 Saurav Mohapatra. It is based on the SHA-1
+    implementation in Boost.Uuid: Boost Software License 1.0.
+    Copyright 2007 Andy Tompkins.
 * Plot viewer (inst/www/bundle.js, inst/www/index.css): compiled and minified
   from the TypeScript and Svelte sources in the client/ directory of the
   source repository, https://github.com/nx10/httpgd/tree/master/client, which
@@ -22,4 +24,5 @@ the following third-party components:
   - ISC: @lucide/svelte (Lucide icons; the icons derived from Feather are MIT).
 
 Full copies of the licenses are in inst/licenses: CrowCpp-BSD-3-Clause.txt,
-http-parser-MIT.txt, TinySHA1-ISC.txt and viewer-libraries.txt.
+http-parser-MIT.txt, TinySHA1-ISC.txt, Boost-BSL-1.0.txt and
+viewer-libraries.txt.

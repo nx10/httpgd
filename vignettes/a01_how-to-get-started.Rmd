@@ -15,13 +15,19 @@ Install from CRAN:
 install.packages("httpgd")
 ```
 
-Or install the development version from GitHub:
+With conda: `conda install -c conda-forge r-httpgd`.
+
+Or install the development version from R-universe (binaries for Windows and macOS):
+
+```R
+install.packages("httpgd", repos = c("https://nx10.r-universe.dev", "https://cloud.r-project.org"))
+```
+
+or build it from GitHub:
 
 ```R
 remotes::install_github("nx10/httpgd")
 ```
-
-With conda: `conda install -c conda-forge r-httpgd`.
 
 httpgd needs R >= 4.3.0, and a C++20 compiler to install from source. For the system libraries that unigd needs, see the [`unigd` system requirements](https://nx10.dev/unigd/articles/a00_installation.html#system-requirements).
 

@@ -14,6 +14,8 @@ Authors@R:
              comment = "http-parser in src/lib/crow/http_parser_merged.h"),
       person("Saurav", "Mohapatra", role = "cph",
              comment = "TinySHA1 in src/lib/crow/TinySHA1.hpp"),
+      person("Andy", "Tompkins", role = "cph",
+             comment = "Boost.Uuid SHA-1, the basis of src/lib/crow/TinySHA1.hpp"),
       person("Authors of the plot viewer's JavaScript libraries", role = "cph",
              comment = "inst/www, see LICENSE.note")
     )

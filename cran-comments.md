@@ -1,7 +1,7 @@
 ## Test environments
 
 - Local: Windows 11, R 4.5.2.
-- GitHub Actions: macOS, Windows, Ubuntu (R devel, release, oldrel-1, oldrel-2).
+- GitHub Actions: Ubuntu (R devel, release, oldrel-1, oldrel-2; R-devel with clang 21), macOS (release, oldrel-1), Windows (release).
 - R-hub (R-devel): Linux (GCC 15 and 16, clang 23 with libc++, LTO, nold, donttest), macOS (x86_64, arm64), Windows; ASan, UBSan, valgrind, M1 sanitizers, rchk.
 - win-builder: <fill in after unigd 1.0.0 is on CRAN: devel, release, oldrelease>.
 
