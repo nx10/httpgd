@@ -2,6 +2,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      submit:
+        description: "Submit the tarball to CRAN"
+        type: boolean
+        default: false
 
 name: Release to CRAN
 
@@ -16,23 +21,18 @@ jobs:
 
   release:
     needs: check
-    # Only release from a published release or from master, never from a
-    # workflow_dispatch on a feature branch.
-    if: github.event_name == 'release' || github.ref == 'refs/heads/master'
+    # A published release builds the tarball and attaches it; nothing goes to
+    # CRAN. Submitting is a manual run with `submit` ticked, from master or a
+    # tag, after reading the check results.
+    if: >-
+      github.event_name == 'release' || github.ref == 'refs/heads/master' ||
+      startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
       - uses: actions/checkout@v7
-
-      - name: Set release status to pending
-        if: github.event_name == 'release'
-        run: |
-          gh release edit "${{ github.event.release.tag_name }}" \
-            --notes "Release is being built and submitted to CRAN..."
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: r-lib/actions/setup-pandoc@v2
 
@@ -50,6 +50,12 @@ jobs:
           pkgbuild::build(".", dest_path = ".")
         shell: Rscript {0}
 
+      - name: Keep the tarball as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: httpgd-tarball
+          path: httpgd_*.tar.gz
+
       - name: Upload tarball to GitHub Release
         if: github.event_name == 'release'
         run: gh release upload "${{ github.event.release.tag_name }}" httpgd_*.tar.gz
@@ -57,6 +63,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Submit to CRAN
+        if: github.event_name == 'workflow_dispatch' && inputs.submit
         run: |
           assignInNamespace("yesno", function(...) FALSE, "devtools")
           devtools::submit_cran()
