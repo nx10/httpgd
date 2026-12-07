@@ -1,8 +1,9 @@
 ## Test environments
 
+- Local: Windows 11, R 4.5.2 (Rtools45, GCC 14.3), `R CMD check --as-cran` with `_R_CHECK_LIMIT_CORES_=TRUE` and `OMP_THREAD_LIMIT=2`.
 - GitHub Actions: macOS (release, oldrel-1), Windows (release), Ubuntu (devel, release, oldrel-1, oldrel-2), Ubuntu R-devel with clang 21.
 - R-hub: <fill in after the run>.
-- win-builder: devel, release, oldrelease.
+- win-builder: <fill in after unigd 1.0.0 is on CRAN: devel, release, oldrelease>.
 
 ## R CMD check results
 
