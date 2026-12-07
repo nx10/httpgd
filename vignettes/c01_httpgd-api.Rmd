@@ -108,7 +108,7 @@ The CSS of the device's web fonts (see the `web_fonts` argument of `hgd()`), for
 
 ## Get renderers
 
-The available renderers depend on the system libraries unigd was built with:
+The available renderers depend on the system libraries unigd was built with. The table below is from the build that made this page; `/renderers` or `unigd::ugd_renderers()` lists the renderers on your machine.
 
 ```{r echo=FALSE}
 df <- unigd::ugd_renderers()

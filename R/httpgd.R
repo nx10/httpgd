@@ -30,10 +30,10 @@
 #' @param cors Cross-Origin Resource Sharing (CORS). When `TRUE`, the server
 #'   sends `Access-Control-Allow-Origin: *`; when `FALSE`, no CORS headers.
 #' @param token Security token. When set, every request except for the
-#'   viewer's static files must include it, as `X-HTTPGD-TOKEN` header or
-#'   `token` query parameter. `TRUE` generates a random 16 character
-#'   alphanumeric token, a number generates a random token of that length,
-#'   and `FALSE` turns the token off.
+#'   viewer's scripts, styles and icons must include it, as `X-HTTPGD-TOKEN`
+#'   header or `token` query parameter. A string sets a fixed token, `TRUE`
+#'   generates a random 16 character alphanumeric token, a number generates a
+#'   random token of that length, and `FALSE` turns the token off.
 #' @param silent When set to `TRUE`, the viewer URL is not printed.
 #' @param reset_par If set to `TRUE`, global graphics parameters will be saved
 #'   on device start and reset every time the plots are cleared (see
@@ -499,9 +499,10 @@ files_changed <- function(snap1, snap2) {
 
 #' Watch for changes in code files and refresh plots automatically.
 #'
-#' Starts a httpgd device, then clears the plots and calls `on_change` each
-#' time a watched file changes, for example to rerun plotting code on save.
-#' Blocks until interrupted.
+#' Starts a httpgd device and calls `on_change` once with no changed files.
+#' Then, each time a watched file changes, it clears the plots and calls
+#' `on_change` with the changed files, for example to rerun plotting code on
+#' save. Blocks until interrupted, then closes the device.
 #'
 #' @param watch Paths of the files that are watched for changes.
 #' @param on_change Will be called when a file changes.

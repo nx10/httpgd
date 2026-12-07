@@ -34,10 +34,10 @@ will be assigned.}
 sends \verb{Access-Control-Allow-Origin: *}; when \code{FALSE}, no CORS headers.}
 
 \item{token}{Security token. When set, every request except for the
-viewer's static files must include it, as \code{X-HTTPGD-TOKEN} header or
-\code{token} query parameter. \code{TRUE} generates a random 16 character
-alphanumeric token, a number generates a random token of that length,
-and \code{FALSE} turns the token off.}
+viewer's scripts, styles and icons must include it, as \code{X-HTTPGD-TOKEN}
+header or \code{token} query parameter. A string sets a fixed token, \code{TRUE}
+generates a random 16 character alphanumeric token, a number generates a
+random token of that length, and \code{FALSE} turns the token off.}
 
 \item{silent}{When set to \code{TRUE}, the viewer URL is not printed.}
 
