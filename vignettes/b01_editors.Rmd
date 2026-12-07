@@ -65,7 +65,7 @@ httpgd
 httpgd works in Jupyter notebooks with the R kernel ([IRkernel](https://irkernel.github.io/)), with two differences from an R console:
 
 - IRkernel draws each cell on a graphics device of its own and shows the plots below the cell. Plots reach httpgd only from the cell that calls `hgd()`, or after `dev.set()` to the httpgd device. In later cells, pass the device number as `which` to `hgd_url()`, `hgd_browse()`, `hgd_details()`, `hgd_title()` and `hgd_close()`, or call `dev.set()` first.
-- R does not answer httpgd while the kernel waits for the next cell, so httpgd can not redraw a plot at a new size. After waiting about 1.5 seconds, it sends the plot at the size it was drawn at, and the viewer scales it to fit. Deleting and clearing plots in the viewer, and downloads at another size, also need R and fail between cells.
+- R does not answer httpgd while the kernel waits for the next cell, so httpgd cannot redraw a plot at a new size. After waiting about 1.5 seconds, it sends the plot at the size it was drawn at, and the viewer scales it to fit. Deleting and clearing plots in the viewer, and downloads at another size, also need R and fail between cells.
 
 Give `hgd()` the size you want to see, and keep the device number:
 

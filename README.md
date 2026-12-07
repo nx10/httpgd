@@ -61,7 +61,7 @@ Everything else is on the [documentation site](https://nx10.dev/httpgd/):
 - [Getting started](https://nx10.dev/httpgd/articles/a01_how-to-get-started.html)
 - [Plotting in `unigd`](https://nx10.dev/unigd/articles/b00_guide.html)
 - [Function reference](https://nx10.dev/httpgd/reference/index.html)
-- [Editors and containers](https://nx10.dev/httpgd/articles/b01_editors.html) (VS Code, Positron, RStudio, Docker)
+- [Editors and containers](https://nx10.dev/httpgd/articles/b01_editors.html) (VS Code, Positron, RStudio, Jupyter, Docker, AI agents)
 - [Remote access](https://nx10.dev/httpgd/articles/b04_remote-access.html) (SSH, reverse proxies)
 - [HTTP/WebSocket API](https://nx10.dev/httpgd/articles/c01_httpgd-api.html)
 

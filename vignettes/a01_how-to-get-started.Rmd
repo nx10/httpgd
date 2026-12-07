@@ -34,7 +34,7 @@ hgd()
 
 Open the displayed URL in a browser, or call `hgd_browse()` to open one automatically.
 
-Any plotting code will work:
+Any plotting code works:
 
 ```R
 x <- seq(0, 3 * pi, by = 0.1)
