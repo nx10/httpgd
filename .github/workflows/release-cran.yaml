@@ -2,6 +2,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      submit:
+        description: "Build from this tag and submit to CRAN"
+        type: boolean
+        default: false
 
 name: Release to CRAN
 
@@ -16,23 +21,36 @@ jobs:
 
   release:
     needs: check
-    # Only release from a published release or from master, never from a
-    # workflow_dispatch on a feature branch.
-    if: github.event_name == 'release' || github.ref == 'refs/heads/master'
+    # A published release builds the tarball and attaches it; nothing goes to
+    # CRAN. Submitting is a manual run on the release tag with `submit` ticked,
+    # after reading the check results.
     runs-on: ubuntu-latest
+    concurrency:
+      group: release-cran
+      cancel-in-progress: false
     permissions:
       contents: write
 
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set release status to pending
-        if: github.event_name == 'release'
+      - name: Check ref, version and cran-comments
+        if: github.event_name == 'workflow_dispatch'
         run: |
-          gh release edit "${{ github.event.release.tag_name }}" \
-            --notes "Release is being built and submitted to CRAN..."
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ref="${{ github.ref }}"
+          if [ "$ref" != refs/heads/master ] && [ "${ref#refs/tags/}" = "$ref" ]; then
+            echo "::error::Run this from master or a release tag, not $ref."; exit 1
+          fi
+          if [ "${{ inputs.submit }}" = true ]; then
+            tag="${ref#refs/tags/}"
+            version="$(sed -n 's/^Version: *//p' DESCRIPTION)"
+            if [ "$tag" = "$ref" ] || [ "${tag#v}" != "$version" ]; then
+              echo "::error::Submit only from the release tag of version $version (got $ref)."; exit 1
+            fi
+            if grep -nE '<(fill[^>]*|n|date|todo)>' cran-comments.md; then
+              echo "::error::cran-comments.md still has placeholders."; exit 1
+            fi
+          fi
 
       - uses: r-lib/actions/setup-pandoc@v2
 
@@ -50,6 +68,12 @@ jobs:
           pkgbuild::build(".", dest_path = ".")
         shell: Rscript {0}
 
+      - name: Keep the tarball as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: httpgd-tarball
+          path: httpgd_*.tar.gz
+
       - name: Upload tarball to GitHub Release
         if: github.event_name == 'release'
         run: gh release upload "${{ github.event.release.tag_name }}" httpgd_*.tar.gz
@@ -57,6 +81,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Submit to CRAN
+        if: github.event_name == 'workflow_dispatch' && inputs.submit
         run: |
           assignInNamespace("yesno", function(...) FALSE, "devtools")
           devtools::submit_cran()
