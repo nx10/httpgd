@@ -5,6 +5,12 @@
 - **Upstream:** https://github.com/CrowCpp/Crow
 - **Version:** 1.2.1.2
 - **License:** BSD-3-Clause (see inst/licenses/CrowCpp-BSD-3-Clause.txt)
+- **Third-party files in it:** `http_parser_merged.h` (http-parser, MIT, see
+  inst/licenses/http-parser-MIT.txt) and `TinySHA1.hpp` (ISC, see
+  inst/licenses/TinySHA1-ISC.txt; based on Boost.Uuid's SHA-1, Boost Software
+  License 1.0, see inst/licenses/Boost-BSL-1.0.txt). All are listed in
+  LICENSE.note and Authors@R.
+- `mime_types.h` is a type list generated from nginx's `conf/mime.types`.
 
 ### Patches applied on top of upstream
 
