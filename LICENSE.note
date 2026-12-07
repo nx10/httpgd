@@ -1,8 +1,14 @@
 The httpgd package as a whole is distributed under GPL (>= 2). It includes
 the following third-party components:
 
-* CrowCpp (src/lib): BSD 3-Clause.
+* CrowCpp (src/lib/crow): BSD 3-Clause.
   Copyright (c) 2014-2017 ipkn, 2020-2022 CrowCpp.
+  Two files in it come from other projects:
+  - src/lib/crow/http_parser_merged.h, from http-parser
+    (https://github.com/nodejs/http-parser): MIT.
+    Copyright Joyent, Inc. and other Node contributors.
+  - src/lib/crow/TinySHA1.hpp, from TinySHA1: ISC-style licence in the
+    file. Copyright (c) 2012-22 Saurav Mohapatra.
 * Plot viewer (inst/www/bundle.js, inst/www/index.css): compiled and minified
   from the TypeScript and Svelte sources in the client/ directory of the
   source repository, https://github.com/nx10/httpgd/tree/master/client, which
@@ -15,5 +21,5 @@ the following third-party components:
     tailwindcss, tw-animate-css.
   - ISC: @lucide/svelte (Lucide icons; the icons derived from Feather are MIT).
 
-Full copies of the licenses are in inst/licenses: CrowCpp-BSD-3-Clause.txt
-and viewer-libraries.txt.
+Full copies of the licenses are in inst/licenses: CrowCpp-BSD-3-Clause.txt,
+http-parser-MIT.txt, TinySHA1-ISC.txt and viewer-libraries.txt.

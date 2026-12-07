@@ -1,3 +1,3 @@
 #ifndef HTTPGD_VERSION
-#define HTTPGD_VERSION "2.1.4"
+#define HTTPGD_VERSION "3.0.0"
 #endif

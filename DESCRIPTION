@@ -1,15 +1,19 @@
 Package: httpgd
 Type: Package
 Title: A 'HTTP' Server Graphics Device
-Version: 2.1.4
+Version: 3.0.0
 Authors@R: 
     c(
       person(given = "Florian", family = "Rupprecht", email = "floruppr@gmail.com", role = c("aut", "cre"), comment = c(ORCID = "0000-0002-1795-8624")),
       person(given = "Kun", family = "Ren", role = "ctb", email = "mail@renkun.me"),
       person("Jeroen", "Ooms", role = c("ctb"), email = "jeroen@berkeley.edu", comment = c(ORCID = "0000-0002-4035-0289")),
       person(given = "Bill", family = "Evans", role = "ctb", email = "Bill@8PawExpress.com"),
-      person("ipkn", role = "cph", comment = "Crow web framework in src/lib"),
-      person("CrowCpp", role = "cph", comment = "Crow web framework in src/lib"),
+      person("ipkn", role = "cph", comment = "Crow web framework in src/lib/crow"),
+      person("CrowCpp", role = "cph", comment = "Crow web framework in src/lib/crow"),
+      person("Joyent, Inc. and other Node contributors", role = "cph",
+             comment = "http-parser in src/lib/crow/http_parser_merged.h"),
+      person("Saurav", "Mohapatra", role = "cph",
+             comment = "TinySHA1 in src/lib/crow/TinySHA1.hpp"),
       person("Authors of the plot viewer's JavaScript libraries", role = "cph",
              comment = "inst/www, see LICENSE.note")
     )
@@ -22,9 +26,9 @@ SystemRequirements: C++20
 Depends:
     R (>= 4.3.0)
 Imports: 
-    unigd (>= 0.2.0.9005)
+    unigd (>= 1.0.0)
 LinkingTo:
-    unigd (>= 0.2.0.9005),
+    unigd (>= 1.0.0),
     cpp11 (>= 0.5.4),
     AsioHeaders (>= 1.28.2)
 Remotes:

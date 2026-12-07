@@ -5,6 +5,10 @@
 - **Upstream:** https://github.com/CrowCpp/Crow
 - **Version:** 1.2.1.2
 - **License:** BSD-3-Clause (see inst/licenses/CrowCpp-BSD-3-Clause.txt)
+- **Third-party files in it:** `http_parser_merged.h` (http-parser, MIT, see
+  inst/licenses/http-parser-MIT.txt) and `TinySHA1.hpp` (ISC-style, see
+  inst/licenses/TinySHA1-ISC.txt). Both are listed in LICENSE.note and
+  Authors@R.
 
 ### Patches applied on top of upstream
 

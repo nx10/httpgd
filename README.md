@@ -31,7 +31,13 @@ Install from CRAN:
 install.packages("httpgd")
 ```
 
-Or install the development version from GitHub:
+Or install the development version from R-universe (binaries for Windows and macOS):
+
+```R
+install.packages("httpgd", repos = c("https://nx10.r-universe.dev", "https://cloud.r-project.org"))
+```
+
+or build it from GitHub:
 
 ```R
 remotes::install_github("nx10/httpgd")
